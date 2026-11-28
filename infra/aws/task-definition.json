@@ -1,0 +1,34 @@
+{
+  "family": "nidams-builder",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "taskRoleArn": "arn:aws:iam::ACCOUNT_ID:role/nidams-build-task-role",
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/nidams-ecs-execution-role",
+  "containerDefinitions": [
+    {
+      "name": "builder-image",
+      "image": "ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/nidams-builder:latest",
+      "essential": true,
+      "environment": [
+        { "name": "S3_BUCKET", "value": "BUCKET" },
+        { "name": "AWS_REGION", "value": "REGION" }
+      ],
+      "secrets": [
+        {
+          "name": "BUILD_REDIS_URL",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:nidams/build/redis-url"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/nidams-builder",
+          "awslogs-region": "REGION",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

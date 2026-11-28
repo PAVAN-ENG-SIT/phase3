@@ -48,6 +48,9 @@ function createEdgeProxyApp(options = {}) {
   const s3Parsed = new URL(s3BaseUrl)
   const s3Origin = s3Parsed.origin
   const s3BasePath = s3Parsed.pathname.replace(/\/+$/, '')
+  if (s3Parsed.hostname.includes('amazonaws.com') && !s3BasePath.endsWith('/__outputs')) {
+    console.warn(`[edge-proxy] Warning: S3_OUTPUT_BASE_URL (${s3BaseUrl}) should end with /__outputs`)
+  }
 
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
   const redisClient = options.redisClient !== undefined

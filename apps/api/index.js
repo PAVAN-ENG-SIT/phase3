@@ -15,7 +15,7 @@ const REQUIRED_ENV = [
   'ECS_TASK_DEFINITION',
   'ECS_SUBNETS',
   'ECS_SECURITY_GROUPS',
-  'REDIS_URL',
+  'CLOUD_REDIS_URL',
   'PLATFORM_API_TOKEN',
 ]
 
@@ -57,8 +57,8 @@ function createApiApp(options = {}) {
   const webOrigin = env.WEB_ORIGIN || 'http://localhost:3000'
   const previewTemplate = env.PREVIEW_URL_TEMPLATE || 'http://{slug}.localhost:8080'
 
-  const redis = options.redis || new Redis(env.REDIS_URL)
-  const subscriber = options.subscriber || new Redis(env.REDIS_URL)
+  const redis = options.redis || new Redis(env.CLOUD_REDIS_URL)
+  const subscriber = options.subscriber || new Redis(env.CLOUD_REDIS_URL)
 
   if (typeof redis.on === 'function') {
     redis.on('error', (err) => console.error('[api] Redis error:', err?.message || err))

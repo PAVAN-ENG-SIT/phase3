@@ -42,6 +42,7 @@ services:
       retries: 5
 
   origin:
+    profiles: ["optional"]
     image: nginx:alpine
     volumes:
       - ./infra/origin:/usr/share/nginx/html:ro
@@ -89,33 +90,31 @@ services:
         condition: service_healthy
 
   api:
+    profiles: ["optional"]
     build:
       context: ./apps/api
     environment:
       PORT: 9000
       SOCKET_PORT: 9002
-      REDIS_URL: redis://nidams_api:${REDIS_API_PASSWORD:?set in .env}@redis:6379
-      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set in .env}
+      CLOUD_REDIS_URL: ${CLOUD_REDIS_URL:-}
+      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PREVIEW_URL_TEMPLATE: ${PREVIEW_URL_TEMPLATE:-http://{slug}.localhost:8080}
       AWS_REGION: ${AWS_REGION:-ap-southeast-2}
-      ECS_CLUSTER: ${ECS_CLUSTER:?set in .env}
-      ECS_TASK_DEFINITION: ${ECS_TASK_DEFINITION:?set in .env}
-      ECS_SUBNETS: ${ECS_SUBNETS:?set in .env}
-      ECS_SECURITY_GROUPS: ${ECS_SECURITY_GROUPS:?set in .env}
+      ECS_CLUSTER: ${ECS_CLUSTER:-}
+      ECS_TASK_DEFINITION: ${ECS_TASK_DEFINITION:-}
+      ECS_SUBNETS: ${ECS_SUBNETS:-}
+      ECS_SECURITY_GROUPS: ${ECS_SECURITY_GROUPS:-}
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9002:9002"
-    depends_on:
-      redis:
-        condition: service_healthy
 
   edge-proxy:
     build:
       context: ./apps/edge-proxy
     environment:
       PROXY_PORT: 8080
-      S3_OUTPUT_BASE_URL: ${S3_OUTPUT_BASE_URL:-http://origin:80}
+      S3_OUTPUT_BASE_URL: ${S3_OUTPUT_BASE_URL:?set in .env}
       REDIS_URL: redis://nidams_proxy:${REDIS_PROXY_PASSWORD:?set in .env}@redis:6379
       TRUST_PROXY: ${TRUST_PROXY:-}
     ports:
@@ -123,10 +122,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-      origin:
-        condition: service_started
 
   web:
+    profiles: ["optional"]
     build:
       context: ./apps/web
     environment:

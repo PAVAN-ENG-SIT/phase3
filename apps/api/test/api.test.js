@@ -11,7 +11,7 @@ function makeEnv() {
     ECS_TASK_DEFINITION: 'test-task',
     ECS_SUBNETS: 'subnet-1',
     ECS_SECURITY_GROUPS: 'sg-1',
-    REDIS_URL: 'redis://nidams_api:test@localhost:6379',
+    CLOUD_REDIS_URL: 'rediss://nidams_api:test@cloud.example.com:6379',
     PLATFORM_API_TOKEN: 'super-secret-test-token',
     WEB_ORIGIN: 'http://localhost:3000',
     PREVIEW_URL_TEMPLATE: 'http://{slug}.localhost:8080',

@@ -5,40 +5,79 @@ const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3')
 const mime = require('mime-types')
 const Redis = require('ioredis')
 
-const BUILD_REDIS_URL = process.env.BUILD_REDIS_URL
-const PROJECT_ID = process.env.PROJECT_ID
-const GIT_REPOSITORY__URL = process.env.GIT_REPOSITORY__URL
-const S3_BUCKET = process.env.S3_BUCKET || 'minivercel-outputs'
-const AWS_REGION = process.env.AWS_REGION || 'ap-southeast-2'
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const ALLOWED_GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org'])
+const TRAVERSAL_RE = /(\.\.|%2e)/i
 
-if (!BUILD_REDIS_URL || !PROJECT_ID || !GIT_REPOSITORY__URL) {
-  console.error('Missing required env: BUILD_REDIS_URL, PROJECT_ID, or GIT_REPOSITORY__URL')
-  process.exit(1)
+function validateBuildGitUrl(raw) {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 200) return false
+  if (TRAVERSAL_RE.test(raw)) return false
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:') return false
+  if (!ALLOWED_GIT_HOSTS.has(parsed.hostname.toLowerCase())) return false
+  if (parsed.username || parsed.password || parsed.port) return false
+  return true
 }
 
-const parsedUrl = new URL(GIT_REPOSITORY__URL)
-if (parsedUrl.protocol !== 'https:') {
-  console.error('GIT_REPOSITORY__URL must use https://')
-  process.exit(1)
+function validateBuildConfig(env = process.env) {
+  const missing = []
+  for (const key of ['BUILD_REDIS_URL', 'PROJECT_ID', 'GIT_REPOSITORY__URL', 'S3_BUCKET', 'AWS_REGION']) {
+    if (!env[key] || !String(env[key]).trim()) missing.push(key)
+  }
+  if (missing.length > 0) {
+    throw new Error(`Missing required environment variables: ${missing.join(', ')}`)
+  }
+  if (!SLUG_RE.test(env.PROJECT_ID)) {
+    throw new Error('PROJECT_ID failed slug validation')
+  }
+  if (!validateBuildGitUrl(env.GIT_REPOSITORY__URL)) {
+    throw new Error('GIT_REPOSITORY__URL must be https:// on an allowlisted host (github.com, gitlab.com, bitbucket.org)')
+  }
+  return {
+    buildRedisUrl: env.BUILD_REDIS_URL,
+    projectId: env.PROJECT_ID,
+    gitUrl: env.GIT_REPOSITORY__URL,
+    s3Bucket: env.S3_BUCKET,
+    awsRegion: env.AWS_REGION,
+    outputDir: env.BUILD_OUTPUT_DIR || 'dist',
+  }
 }
 
-const publisher = new Redis(BUILD_REDIS_URL)
-publisher.on('error', (err) => console.error('[build] Redis error:', err?.message || err))
-
-// Uses ECS task role or local AWS CLI profile via default credential provider chain.
-const s3Client = new S3Client({ region: AWS_REGION })
-
-function publishLog(log) {
-  return publisher.publish(`logs:${PROJECT_ID}`, JSON.stringify({ log })).catch(() => {})
+function createRedisOptions(redisUrl) {
+  const parsed = new URL(redisUrl)
+  if (parsed.protocol === 'rediss:') {
+    return { tls: {} }
+  }
+  return {}
 }
 
 async function init() {
+  let cfg
+  try {
+    cfg = validateBuildConfig(process.env)
+  } catch (err) {
+    console.error(`[build] ${err.message}`)
+    process.exit(1)
+  }
+
+  const publisher = new Redis(cfg.buildRedisUrl, createRedisOptions(cfg.buildRedisUrl))
+  publisher.on('error', (err) => console.error('[build] Redis error:', err?.message || err))
+
+  const s3Client = new S3Client({ region: cfg.awsRegion })
+  const publishLog = (log) =>
+    publisher.publish(`logs:${cfg.projectId}`, JSON.stringify({ log })).catch(() => {})
+
   const outDirPath = path.join(__dirname, 'output')
   await publishLog('Cloning repository...')
   try {
     execFileSync(
       'git',
-      ['clone', '--depth', '1', '-c', 'http.followRedirects=false', GIT_REPOSITORY__URL, outDirPath],
+      ['clone', '--depth', '1', '-c', 'http.followRedirects=false', cfg.gitUrl, outDirPath],
       { stdio: 'inherit' }
     )
   } catch (err) {
@@ -67,9 +106,9 @@ async function init() {
       process.exit(code || 1)
     }
 
-    const distFolderPath = path.join(outDirPath, 'dist')
+    const distFolderPath = path.join(outDirPath, cfg.outputDir)
     if (!fs.existsSync(distFolderPath)) {
-      await publishLog('Build failed: dist/ folder not found')
+      await publishLog(`Build failed: output directory '${cfg.outputDir}' not found`)
       await publisher.quit()
       process.exit(1)
     }
@@ -82,8 +121,8 @@ async function init() {
       if (fs.lstatSync(filePath).isDirectory()) continue
 
       const command = new PutObjectCommand({
-        Bucket: S3_BUCKET,
-        Key: `__outputs/${PROJECT_ID}/${file}`,
+        Bucket: cfg.s3Bucket,
+        Key: `__outputs/${cfg.projectId}/${file}`,
         Body: fs.createReadStream(filePath),
         ContentType: mime.lookup(filePath) || 'application/octet-stream',
       })
@@ -96,4 +135,12 @@ async function init() {
   })
 }
 
-init()
+if (require.main === module) {
+  init()
+}
+
+module.exports = {
+  validateBuildConfig,
+  validateBuildGitUrl,
+  createRedisOptions,
+}
