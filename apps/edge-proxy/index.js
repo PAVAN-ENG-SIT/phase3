@@ -45,6 +45,9 @@ function createEdgeProxyApp(options = {}) {
   if (!s3BaseUrl) {
     throw new Error('S3_OUTPUT_BASE_URL must be set')
   }
+  const s3Parsed = new URL(s3BaseUrl)
+  const s3Origin = s3Parsed.origin
+  const s3BasePath = s3Parsed.pathname.replace(/\/+$/, '')
 
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
   const redisClient = options.redisClient !== undefined
@@ -79,8 +82,8 @@ function createEdgeProxyApp(options = {}) {
   })
 
   proxy.on('proxyReq', (proxyReq, req) => {
-    if (req._mappedPath) {
-      proxyReq.path = req._mappedPath
+    if (req._siteId && req._mappedPath) {
+      proxyReq.path = `${s3BasePath}/${req._siteId}${req._mappedPath}`
     }
   })
 
@@ -147,9 +150,9 @@ function createEdgeProxyApp(options = {}) {
       return res.status(400).json({ error: 'Invalid request path' })
     }
 
+    req._siteId = siteId
     req._mappedPath = parsed.mappedPath
-    const target = `${s3BaseUrl}/${siteId}`
-    return proxy.web(req, res, { target, changeOrigin: true, proxyTimeout: 10_000, timeout: 10_000 })
+    return proxy.web(req, res, { target: s3Origin, changeOrigin: true, proxyTimeout: 10_000, timeout: 10_000 })
   })
 
   return { app, proxy }

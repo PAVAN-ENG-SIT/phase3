@@ -14,8 +14,9 @@ All variables below are derived from code (`process.env`, `os.environ`, `os.gete
 | `REDIS_PROXY_PASSWORD` | `docker-compose.yml`, `infra/redis/acl.sh`, `acl-check.sh` | Yes | Password for `nidams_proxy` Redis user. |
 | `REDIS_WATCHMAN_PASSWORD` | `docker-compose.yml`, `infra/redis/acl.sh`, `acl-check.sh` | Yes | Password for `nidams_watchman` Redis user. |
 | `REDIS_BUILD_PASSWORD` | `docker-compose.yml`, `infra/redis/acl.sh`, `acl-check.sh` | Yes | Password for `build` Redis user. |
+| `REDIS_API_PASSWORD` | `docker-compose.yml`, `infra/redis/acl.sh` | Yes | Password for `nidams_api` Redis user. |
 | `REDIS_URL` | `apps/api`, `apps/edge-proxy`, `services/watchman` | Yes | Service-specific Redis URI (least-privilege user). |
-| `BUILD_REDIS_URL` | `apps/api`, `apps/build` | Yes | Redis URI for `build` user (`logs:*` `PUBLISH` only). |
+| `BUILD_REDIS_URL` | `apps/build` (ECS task definition Secrets Manager ref: `nidams/build/redis-url`) | Yes | Redis URI for `build` user (`logs:*` `PUBLISH` only), injected via ECS task definition `secrets` (not `RunTask` overrides). |
 | `PROXY_PORT` | `apps/edge-proxy` | Optional (default `8080`) | HTTP listen port for edge proxy. |
 | `S3_OUTPUT_BASE_URL` | `apps/edge-proxy` | Yes | Upstream S3 or local `origin` base URL. |
 | `TRUST_PROXY` | `apps/edge-proxy` | Optional | Comma-separated trusted proxy IPs for `X-Forwarded-For`. |

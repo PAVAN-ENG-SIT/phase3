@@ -29,19 +29,25 @@ publisher.on('error', (err) => console.error('[build] Redis error:', err?.messag
 const s3Client = new S3Client({ region: AWS_REGION })
 
 function publishLog(log) {
-  publisher.publish(`logs:${PROJECT_ID}`, JSON.stringify({ log })).catch(() => {})
+  return publisher.publish(`logs:${PROJECT_ID}`, JSON.stringify({ log })).catch(() => {})
 }
 
 async function init() {
   const outDirPath = path.join(__dirname, 'output')
-  publishLog('Cloning repository...')
-  execFileSync(
-    'git',
-    ['clone', '--depth', '1', '-c', 'http.followRedirects=false', GIT_REPOSITORY__URL, outDirPath],
-    { stdio: 'inherit' }
-  )
+  await publishLog('Cloning repository...')
+  try {
+    execFileSync(
+      'git',
+      ['clone', '--depth', '1', '-c', 'http.followRedirects=false', GIT_REPOSITORY__URL, outDirPath],
+      { stdio: 'inherit' }
+    )
+  } catch (err) {
+    await publishLog(`Clone failed: ${err?.message || 'git clone error'}`)
+    await publisher.quit()
+    process.exit(1)
+  }
 
-  publishLog('Build Started...')
+  await publishLog('Build Started...')
   const p = exec('npm ci && npm run build', { cwd: outDirPath })
 
   p.stdout.on('data', (data) => {
@@ -56,14 +62,20 @@ async function init() {
 
   p.on('close', async (code) => {
     if (code !== 0) {
-      publishLog(`Build failed with exit code ${code}`)
-      publisher.quit()
+      await publishLog(`Build failed with exit code ${code}`)
+      await publisher.quit()
       process.exit(code || 1)
     }
 
     const distFolderPath = path.join(outDirPath, 'dist')
+    if (!fs.existsSync(distFolderPath)) {
+      await publishLog('Build failed: dist/ folder not found')
+      await publisher.quit()
+      process.exit(1)
+    }
+
     const distFolderContents = fs.readdirSync(distFolderPath, { recursive: true })
-    publishLog('Starting to upload')
+    await publishLog('Starting to upload')
 
     for (const file of distFolderContents) {
       const filePath = path.join(distFolderPath, file)
@@ -77,10 +89,10 @@ async function init() {
       })
 
       await s3Client.send(command)
-      publishLog(`uploaded ${file}`)
+      await publishLog(`uploaded ${file}`)
     }
-    publishLog('Done')
-    publisher.quit()
+    await publishLog('Done')
+    await publisher.quit()
   })
 }
 

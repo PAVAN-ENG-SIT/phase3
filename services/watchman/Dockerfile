@@ -4,8 +4,6 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY detect.py bridge.py ./
-COPY models/ ./models/
-
-RUN useradd --create-home appuser
+RUN mkdir -p /app/models && useradd --create-home appuser && chown -R appuser:appuser /app
 USER appuser
 CMD ["python", "bridge.py"]

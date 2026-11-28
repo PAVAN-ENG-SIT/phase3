@@ -11,8 +11,7 @@ function makeEnv() {
     ECS_TASK_DEFINITION: 'test-task',
     ECS_SUBNETS: 'subnet-1',
     ECS_SECURITY_GROUPS: 'sg-1',
-    REDIS_URL: 'redis://default:test@localhost:6379',
-    BUILD_REDIS_URL: 'redis://build:test@localhost:6379',
+    REDIS_URL: 'redis://nidams_api:test@localhost:6379',
     PLATFORM_API_TOKEN: 'super-secret-test-token',
     WEB_ORIGIN: 'http://localhost:3000',
     PREVIEW_URL_TEMPLATE: 'http://{slug}.localhost:8080',
@@ -27,6 +26,8 @@ function makeMockRedis() {
     async hexists(hash, key) { return owners.has(key) ? 1 : 0 },
     async hget(hash, key) { return owners.get(key) || null },
     async hset(hash, key, val) { owners.set(key, val); return 1 },
+    async hsetnx(hash, key, val) { if (owners.has(key)) return 0; owners.set(key, val); return 1 },
+    async hdel(hash, key) { return owners.delete(key) ? 1 : 0 },
   }
 }
 

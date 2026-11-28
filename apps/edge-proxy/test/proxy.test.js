@@ -90,3 +90,45 @@ test('D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits
     server.close()
   }
 })
+
+test('Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)', async () => {
+  const origin = http.createServer((req, res) => {
+    if (req.url === '/__outputs/shop1/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><body>Hello Shop1</body></html>')
+      return
+    }
+    res.writeHead(404)
+    res.end('Not found')
+  })
+  await new Promise((resolve) => origin.listen(0, '127.0.0.1', resolve))
+  const originPort = origin.address().port
+
+  const { app } = createEdgeProxyApp({
+    s3OutputBaseUrl: `http://127.0.0.1:${originPort}/__outputs`,
+    redisClient: null,
+  })
+  const server = http.createServer(app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const proxyPort = server.address().port
+
+  try {
+    const res = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { hostname: '127.0.0.1', port: proxyPort, path: '/', method: 'GET', headers: { Host: 'shop1.localhost:8080' } },
+        (r) => {
+          let body = ''
+          r.on('data', (c) => { body += c })
+          r.on('end', () => resolve({ status: r.statusCode, body }))
+        }
+      )
+      req.on('error', reject)
+      req.end()
+    })
+    assert.equal(res.status, 200)
+    assert.equal(res.body, '<html><body>Hello Shop1</body></html>')
+  } finally {
+    server.close()
+    origin.close()
+  }
+})

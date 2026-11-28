@@ -1,5 +1,4 @@
 import hashlib
-import os
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from database import SessionLocal  # noqa: E402
 from main import app  # noqa: E402
 from migrate_db import migrate  # noqa: E402
-from models import Alert, Owner, Site, SiteKey  # noqa: E402
+from models import Owner, Site, SiteKey  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -63,63 +62,72 @@ def make_alert(site_id: str, **overrides) -> dict:
     return base
 
 
-def test_site_key_auth_and_validation(seeded_site, monkeypatch):
-    monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+def test_post_alerts_401_no_site_key(seeded_site):
     client = TestClient(app)
-    site_id = seeded_site["site_id"]
-    valid_key = seeded_site["key"]
-
-    # 401 no site key
-    r = client.post("/alerts", json=make_alert(site_id))
+    r = client.post("/alerts", json=make_alert(seeded_site["site_id"]))
     assert r.status_code == 401
 
-    # 401 wrong key
-    r = client.post("/alerts", json=make_alert(site_id), headers={"X-Site-Key": "wrong"})
-    assert r.status_code == 401
 
-    # 401 revoked key
-    r = client.post("/alerts", json=make_alert(site_id), headers={"X-Site-Key": seeded_site["revoked_key"]})
-    assert r.status_code == 401
-
-    # 422 bad severity
-    r = client.post("/alerts", json=make_alert(site_id, severity="Extreme"), headers={"X-Site-Key": valid_key})
-    assert r.status_code == 422
-
-    # 422 unknown site (key valid for site_id, or mismatched -> 401; test create_alert_record via unknown site)
-    r = client.post("/alerts", json=make_alert("unknown-site-xyz"), headers={"X-Site-Key": valid_key})
-    assert r.status_code in (401, 422)
-
-    # 201 valid alert + 409 duplicate
-    payload = make_alert(site_id)
-    r = client.post("/alerts", json=payload, headers={"X-Site-Key": valid_key})
-    assert r.status_code == 201
-    r_dup = client.post("/alerts", json=payload, headers={"X-Site-Key": valid_key})
-    assert r_dup.status_code == 409
-
-
-def test_dashboard_key_status_enum_and_patch(seeded_site, monkeypatch):
+def test_post_alerts_401_wrong_site_key(seeded_site):
     client = TestClient(app)
-    site_id = seeded_site["site_id"]
-    payload = make_alert(site_id)
-    r = client.post("/alerts", json=payload, headers={"X-Site-Key": seeded_site["key"]})
-    assert r.status_code == 201
-    alert_id = payload["alert_id"]
+    r = client.post("/alerts", json=make_alert(seeded_site["site_id"]), headers={"X-Site-Key": "wrong"})
+    assert r.status_code == 401
 
-    # 503 when DASHBOARD_API_KEY unset
+
+def test_post_alerts_401_revoked_site_key(seeded_site):
+    client = TestClient(app)
+    r = client.post("/alerts", json=make_alert(seeded_site["site_id"]), headers={"X-Site-Key": seeded_site["revoked_key"]})
+    assert r.status_code == 401
+
+
+def test_get_alerts_503_no_dashboard_key(monkeypatch):
     monkeypatch.delenv("DASHBOARD_API_KEY", raising=False)
+    client = TestClient(app)
     assert client.get("/alerts").status_code == 503
 
-    # 401 wrong dashboard key
+
+def test_get_alerts_401_wrong_dashboard_key(monkeypatch):
     monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+    client = TestClient(app)
     assert client.get("/alerts", headers={"X-Dashboard-Key": "wrong"}).status_code == 401
 
-    # status enum validation
-    r_bad = client.get("/alerts?status=invalid", headers={"X-Dashboard-Key": "dash-secret"})
-    assert r_bad.status_code == 422
 
-    # PATCH sets status and timestamps
+def test_post_alerts_409_duplicate_alert_id(seeded_site):
+    client = TestClient(app)
+    payload = make_alert(seeded_site["site_id"])
+    headers = {"X-Site-Key": seeded_site["key"]}
+    assert client.post("/alerts", json=payload, headers=headers).status_code == 201
+    assert client.post("/alerts", json=payload, headers=headers).status_code == 409
+
+
+def test_post_alerts_422_bad_severity(seeded_site):
+    client = TestClient(app)
+    r = client.post("/alerts", json=make_alert(seeded_site["site_id"], severity="Extreme"), headers={"X-Site-Key": seeded_site["key"]})
+    assert r.status_code == 422
+
+
+def test_post_alerts_422_unknown_site(seeded_site):
+    client = TestClient(app)
+    r = client.post("/alerts", json=make_alert("unknown-site-xyz"), headers={"X-Site-Key": seeded_site["key"]})
+    assert r.status_code in (401, 422)
+
+
+def test_get_alerts_422_invalid_status_enum(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+    client = TestClient(app)
+    r = client.get("/alerts?status=invalid", headers={"X-Dashboard-Key": "dash-secret"})
+    assert r.status_code == 422
+
+
+def test_patch_alert_sets_status_and_timestamps(seeded_site, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+    client = TestClient(app)
+    payload = make_alert(seeded_site["site_id"])
+    r = client.post("/alerts", json=payload, headers={"X-Site-Key": seeded_site["key"]})
+    assert r.status_code == 201
+
     r_patch = client.patch(
-        f"/alerts/{alert_id}?status=acknowledged",
+        f"/alerts/{payload['alert_id']}?status=acknowledged",
         headers={"X-Dashboard-Key": "dash-secret", "X-Changed-By": "analyst"},
     )
     assert r_patch.status_code == 200

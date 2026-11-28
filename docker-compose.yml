@@ -20,15 +20,17 @@ services:
       REDIS_PROXY_PASSWORD: ${REDIS_PROXY_PASSWORD:?set in .env}
       REDIS_WATCHMAN_PASSWORD: ${REDIS_WATCHMAN_PASSWORD:?set in .env}
       REDIS_BUILD_PASSWORD: ${REDIS_BUILD_PASSWORD:?set in .env}
+      REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:?set in .env}
     command:
       - sh
       - -c
       - |
         cat <<EOF > /tmp/users.acl
         user default on >$${REDIS_ADMIN_PASSWORD} ~* &* +@all
-        user nidams_proxy on >$${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd +publish
+        user nidams_proxy on >$${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
         user nidams_watchman on >$${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange
-        user build on >$${REDIS_BUILD_PASSWORD} ~logs:* -@all +ping +publish
+        user build on >$${REDIS_BUILD_PASSWORD} &logs:* -@all +ping +publish
+        user nidams_api on >$${REDIS_API_PASSWORD} ~deployments:owners &logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +psubscribe
         EOF
         exec redis-server --aclfile /tmp/users.acl
     ports:
@@ -79,6 +81,7 @@ services:
       WATCHMAN_WINDOW_SECONDS: ${WATCHMAN_WINDOW_SECONDS:-60}
     volumes:
       - ./services/watchman/site_keys.json:/app/site_keys.json:ro
+      - ./services/watchman/models:/app/models:ro
     depends_on:
       redis:
         condition: service_healthy
@@ -91,8 +94,7 @@ services:
     environment:
       PORT: 9000
       SOCKET_PORT: 9002
-      REDIS_URL: redis://default:${REDIS_ADMIN_PASSWORD:?set in .env}@redis:6379
-      BUILD_REDIS_URL: redis://build:${REDIS_BUILD_PASSWORD:?set in .env}@redis:6379
+      REDIS_URL: redis://nidams_api:${REDIS_API_PASSWORD:?set in .env}@redis:6379
       PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:?set in .env}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PREVIEW_URL_TEMPLATE: ${PREVIEW_URL_TEMPLATE:-http://{slug}.localhost:8080}

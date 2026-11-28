@@ -16,7 +16,6 @@ const REQUIRED_ENV = [
   'ECS_SUBNETS',
   'ECS_SECURITY_GROUPS',
   'REDIS_URL',
-  'BUILD_REDIS_URL',
   'PLATFORM_API_TOKEN',
 ]
 
@@ -159,13 +158,14 @@ function createApiApp(options = {}) {
       projectSlug = generateSlug()
     }
 
+    const creator = crypto.createHash('sha256').update(provided).digest('hex').slice(0, 16)
     try {
-      const exists = await redis.hexists('deployments:owners', projectSlug)
-      if (exists) {
+      const reserved = await redis.hsetnx('deployments:owners', projectSlug, creator)
+      if (!reserved) {
         return res.status(409).json({ error: 'Slug already exists' })
       }
     } catch (err) {
-      console.error('[api] Redis error checking slug:', err?.message || err)
+      console.error('[api] Redis error reserving slug:', err?.message || err)
       return res.status(502).json({ error: 'State store unavailable' })
     }
 
@@ -188,7 +188,6 @@ function createApiApp(options = {}) {
             environment: [
               { name: 'GIT_REPOSITORY__URL', value: gitURL },
               { name: 'PROJECT_ID', value: projectSlug },
-              { name: 'BUILD_REDIS_URL', value: env.BUILD_REDIS_URL },
             ],
           },
         ],
@@ -199,11 +198,13 @@ function createApiApp(options = {}) {
       await ecsClient.send(command)
     } catch (err) {
       console.error('[api] ECS RunTask failed:', err?.message || err)
+      try {
+        await redis.hdel('deployments:owners', projectSlug)
+      } catch (cleanupErr) {
+        console.error('[api] Redis error releasing slug:', cleanupErr?.message || cleanupErr)
+      }
       return res.status(502).json({ error: 'Failed to queue build' })
     }
-
-    const creator = crypto.createHash('sha256').update(provided).digest('hex').slice(0, 16)
-    await redis.hset('deployments:owners', projectSlug, creator)
 
     const previewUrl = previewTemplate.replace('{slug}', projectSlug)
     return res.status(200).json({
