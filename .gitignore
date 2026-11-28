@@ -1,0 +1,75 @@
+# Environment files and secrets
+.env
+.env.*
+.env.local
+.env.*.local
+!.env.example
+*.key
+*.pem
+site_keys.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Node.js / Next.js / Vite
+node_modules/
+dist/
+dist-ssr/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+.npm
+.eslintcache
+.stylelintcache
+.vercel
+.pnp*
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+
+# Logs and runtime
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.pid
+*.seed
+*.pid.lock
+coverage/
+*.lcov
+
+# Local databases and backups
+*.sql
+*.dump
+*.bak
+
+# ML / Temporary test data
+*.joblib
+access_log*.jsonl
+alerts.jsonl
+sample_alerts.json
+.ipynb_checkpoints/
+.jupyter/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
