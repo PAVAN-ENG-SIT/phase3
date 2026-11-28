@@ -2,14 +2,15 @@
 detect.py - Watchman detection engine (log-based): features -> rules + Isolation Forest -> alerts.
 
 Train + evaluate on a labeled CSV, save the model:
-    python detect.py train ../data/logs_labeled.csv
+    python detect.py train logs_labeled.csv
 
-Use from other code (this is what watchman_runner.py does):
+Use from other code (this is what bridge.py does):
     from detect import detect
     alerts = detect(records, bundle, site_id="shop1", owner="owner1")
 where `records` is a list of dicts with keys: ts, ip, method, path, query, status, bytes,
 resp_ms (user_agent / login_user / label are ignored by the model on purpose).
 """
+import os
 import re
 import sys
 import uuid
@@ -24,7 +25,7 @@ from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_
 from sklearn.preprocessing import StandardScaler
 
 WINDOW = 60  # seconds
-MODEL_PATH = "model.joblib"
+MODEL_PATH = os.getenv("MODEL_PATH", "models/model.joblib")
 ML_MIN_REQUESTS = 3  # ML only judges an IP after it has made at least this many requests
 
 # user_agent and label are NOT features (UA leaked the label in the first dataset).
@@ -129,7 +130,7 @@ def detect(records, bundle, site_id="shop1", owner="owner1") -> list:
     for ip, g in df.groupby("ip"):
         f = ip_features(g)
         rule = rule_name(f)
-        score = float(ml_score(bundle, pd.DataFrame([f]))[0])
+        score = float(np.clip(ml_score(bundle, pd.DataFrame([f]))[0], 0.0, 1.0))
         # ML needs a little evidence: 1-2 requests is a half-seen session, not a behaviour
         ml_flag = bool(f["n_requests"] >= ML_MIN_REQUESTS and score >= bundle["threshold"])
         if not rule and not ml_flag:

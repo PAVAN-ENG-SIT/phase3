@@ -1,12 +1,12 @@
 {
   "name": "api-server",
   "version": "1.0.0",
-  "description": "",
+  "description": "Platform API server",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node index.js",
+    "test": "node --test test"
   },
-  "author": "",
   "license": "ISC",
   "dependencies": {
     "@aws-sdk/client-ecs": "^3.511.0",
@@ -14,5 +14,8 @@
     "ioredis": "^5.3.2",
     "random-word-slugs": "^0.1.7",
     "socket.io": "^4.7.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.7.4"
   }
 }

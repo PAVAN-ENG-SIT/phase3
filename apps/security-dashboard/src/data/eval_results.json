@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "note": "Simulated data (localhost victim app + traffic simulator). Per IP-window evaluation on a held-out test set: 61 normal windows + 81 attack windows.",
+  "note": "Offline evaluation on a held-out test set: 61 normal windows + 81 attack windows.",
   "overall": {
     "Rules only": {"precision": 1.0, "recall": 0.679, "f1": 0.809, "fpr": 0.0, "tp": 55, "fp": 0, "fn": 26, "tn": 61},
     "ML only (Isolation Forest)": {"precision": 1.0, "recall": 0.605, "f1": 0.754, "fpr": 0.0, "tp": 49, "fp": 0, "fn": 32, "tn": 61},

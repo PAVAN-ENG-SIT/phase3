@@ -1,30 +1,170 @@
 const express = require('express')
 const httpProxy = require('http-proxy')
+const net = require('net')
+const Redis = require('ioredis')
 
-const app = express()
-const PORT = 8000
+const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const TRAVERSAL_RE = /(\.\.|%2e)/i
 
-const BASE_PATH = 'https://vercel-clone-outputs.s3.ap-south-1.amazonaws.com/__outputs'
+function parseTrustedProxies(raw) {
+  if (!raw || !raw.trim()) return null
+  return raw.split(',').map((s) => s.trim()).filter(Boolean)
+}
 
-const proxy = httpProxy.createProxy()
+function getClientIp(req, trustedProxies) {
+  const remote = req.socket?.remoteAddress || req.ip || '127.0.0.1'
+  if (!trustedProxies) return remote
+  const isTrusted = trustedProxies.includes('*') || trustedProxies.includes(remote)
+  if (!isTrusted) return remote
+  const xff = req.headers['x-forwarded-for']
+  if (!xff) return remote
+  return String(xff).split(',')[0].trim() || remote
+}
 
-app.use((req, res) => {
-    const hostname = req.hostname;
-    const subdomain = hostname.split('.')[0];
+function validateSubdomain(hostname) {
+  if (!hostname) return null
+  const host = hostname.split(':')[0].toLowerCase()
+  if (host === 'localhost' || net.isIP(host) !== 0) return null
+  const parts = host.split('.')
+  if (parts.length < 2) return null
+  const sub = parts[0]
+  return SUBDOMAIN_RE.test(sub) ? sub : null
+}
 
-    // Custom Domain - DB Query
+function sanitizePath(rawUrl) {
+  if (!rawUrl || TRAVERSAL_RE.test(rawUrl)) return null
+  const qIdx = rawUrl.indexOf('?')
+  const pathOnly = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
+  const queryStr = qIdx === -1 ? '' : rawUrl.slice(qIdx + 1)
+  const mappedPath = pathOnly.endsWith('/') ? `${pathOnly}index.html` : pathOnly
+  return { pathOnly, mappedPath, queryLength: queryStr.length }
+}
 
-    const resolvesTo = `${BASE_PATH}/${subdomain}`
+function createEdgeProxyApp(options = {}) {
+  const s3BaseUrl = (options.s3OutputBaseUrl ?? process.env.S3_OUTPUT_BASE_URL ?? '').replace(/\/+$/, '')
+  if (!s3BaseUrl) {
+    throw new Error('S3_OUTPUT_BASE_URL must be set')
+  }
 
-    return proxy.web(req, res, { target: resolvesTo, changeOrigin: true })
+  const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
+  const redisClient = options.redisClient !== undefined
+    ? options.redisClient
+    : (process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false }) : null)
 
-})
+  let redisErrorCount = 0
+  let lastRedisLogAt = 0
 
-proxy.on('proxyReq', (proxyReq, req, res) => {
-    const url = req.url;
-    if (url === '/')
-        proxyReq.path += 'index.html'
+  function logRedisError(err) {
+    redisErrorCount += 1
+    const now = Date.now()
+    if (now - lastRedisLogAt >= 60_000) {
+      lastRedisLogAt = now
+      console.error(`[edge-proxy] Redis error (count=${redisErrorCount}): ${err?.message || err}`)
+    }
+  }
 
-})
+  if (redisClient && typeof redisClient.on === 'function') {
+    redisClient.on('error', logRedisError)
+  }
 
-app.listen(PORT, () => console.log(`Reverse Proxy Running..${PORT}`))
+  const proxy = options.proxy || httpProxy.createProxyServer({
+    proxyTimeout: 10_000,
+    timeout: 10_000,
+  })
+
+  proxy.on('error', (err, req, res) => {
+    if (res && !res.headersSent) {
+      res.status(502).json({ error: 'Upstream unavailable' })
+    }
+  })
+
+  proxy.on('proxyReq', (proxyReq, req) => {
+    if (req._mappedPath) {
+      proxyReq.path = req._mappedPath
+    }
+  })
+
+  const app = express()
+
+  app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'ok' })
+  })
+
+  app.use((req, res) => {
+    const startNs = process.hrtime.bigint()
+    const siteId = validateSubdomain(req.headers.host || req.hostname)
+    const clientIp = getClientIp(req, trustedProxies)
+    const parsed = sanitizePath(req.originalUrl || req.url)
+
+    let responseBytes = 0
+    const origWrite = res.write.bind(res)
+    const origEnd = res.end.bind(res)
+    res.write = (chunk, ...args) => {
+      if (chunk) responseBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk))
+      return origWrite(chunk, ...args)
+    }
+    res.end = (chunk, ...args) => {
+      if (chunk) responseBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk))
+      return origEnd(chunk, ...args)
+    }
+
+    res.on('finish', () => {
+      if (!redisClient) return
+      const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6
+      const ua = String(req.headers['user-agent'] || '').slice(0, 200)
+      const qLen = parsed ? parsed.queryLength : 0
+      const reqPath = parsed ? parsed.pathOnly : String(req.path || '/')
+      try {
+        const p = redisClient.xadd(
+          'security:requests',
+          'MAXLEN',
+          '~',
+          '100000',
+          '*',
+          'ts', (Date.now() / 1000).toFixed(3),
+          'site_id', siteId || 'unknown',
+          'ip', clientIp,
+          'method', req.method,
+          'path', reqPath,
+          'query_length', String(qLen),
+          'status', String(res.statusCode),
+          'bytes', String(responseBytes),
+          'duration_ms', durationMs.toFixed(2),
+          'user_agent', ua
+        )
+        if (p && typeof p.catch === 'function') {
+          p.catch(logRedisError)
+        }
+      } catch (err) {
+        logRedisError(err)
+      }
+    })
+
+    if (!siteId) {
+      return res.status(404).json({ error: 'Site not found' })
+    }
+    if (!parsed) {
+      return res.status(400).json({ error: 'Invalid request path' })
+    }
+
+    req._mappedPath = parsed.mappedPath
+    const target = `${s3BaseUrl}/${siteId}`
+    return proxy.web(req, res, { target, changeOrigin: true, proxyTimeout: 10_000, timeout: 10_000 })
+  })
+
+  return { app, proxy }
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PROXY_PORT || 8080)
+  const { app } = createEdgeProxyApp()
+  app.listen(port, () => console.log(`Edge Proxy Running on ${port}`))
+}
+
+module.exports = {
+  createEdgeProxyApp,
+  validateSubdomain,
+  sanitizePath,
+  getClientIp,
+  parseTrustedProxies,
+}

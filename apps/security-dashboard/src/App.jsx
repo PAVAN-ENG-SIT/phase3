@@ -30,7 +30,9 @@ import {
 } from "recharts";
 import "./App.css";
 import evaluationData from "./data/eval_results.json";
-const API = "http://127.0.0.1:8000";
+const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const SHOW_OFFLINE_EVAL = import.meta.env.VITE_SHOW_OFFLINE_EVAL === "true";
+const DASHBOARD_KEY_STORAGE = "nidams_dashboard_key";
 
 const severityColors = {
   Critical: "#ef4444",
@@ -67,20 +69,33 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatingId, setUpdatingId] = useState("");
-  const [showNotifications, setShowNotifications] = useState(false);  
-  
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [dashboardKey, setDashboardKey] = useState(
+    () => window.sessionStorage.getItem(DASHBOARD_KEY_STORAGE) || ""
+  );
+  const [keyInput, setKeyInput] = useState("");
+  const inFlightRef = useRef(false);
 
 const loadDashboard = useCallback(async () => {
+  if (!dashboardKey || inFlightRef.current) {
+    setLoading(false);
+    return;
+  }
+  inFlightRef.current = true;
   try {
     setError("");
+    const headers = { "X-Dashboard-Key": dashboardKey };
 
     const [statsResponse, alertsResponse] = await Promise.all([
-      fetch(`${API}/stats`),
-      fetch(`${API}/alerts?limit=100`),
+      fetch(`${API}/stats`, { headers }),
+      fetch(`${API}/alerts?limit=100`, { headers }),
     ]);
 
-    if (!statsResponse.ok || !alertsResponse.ok) {
-      throw new Error("The backend returned an error.");
+    if (!statsResponse.ok) {
+      throw new Error(`Stats request failed (HTTP ${statsResponse.status}).`);
+    }
+    if (!alertsResponse.ok) {
+      throw new Error(`Alerts request failed (HTTP ${alertsResponse.status}).`);
     }
 
     const [statsData, alertsData] = await Promise.all([
@@ -124,14 +139,15 @@ const loadDashboard = useCallback(async () => {
         ...currentIds,
       ]);
     }
-  } catch {
+  } catch (err) {
     setError(
-      "Cannot reach the backend. Check that FastAPI is running at 127.0.0.1:8000."
+      err?.message || "Cannot reach the backend. Check that FastAPI is running."
     );
   } finally {
+    inFlightRef.current = false;
     setLoading(false);
   }
-}, []);
+}, [dashboardKey]);
 
   useEffect(() => {
     loadDashboard();
@@ -140,20 +156,25 @@ const loadDashboard = useCallback(async () => {
   }, [loadDashboard]);
 
   async function updateStatus(alertId, status) {
+    const previousAlerts = alerts;
     try {
       setUpdatingId(alertId);
+      setAlerts((prev) =>
+        prev.map((a) => (a.alert_id === alertId ? { ...a, status } : a))
+      );
 
       const response = await fetch(
         `${API}/alerts/${encodeURIComponent(alertId)}?status=${status}`,
-        { method: "PATCH" }
+        { method: "PATCH", headers: { "X-Dashboard-Key": dashboardKey } }
       );
 
       if (!response.ok) {
-        throw new Error("Could not update alert status.");
+        throw new Error(`Could not update alert status (HTTP ${response.status}).`);
       }
 
       await loadDashboard();
     } catch (err) {
+      setAlerts(previousAlerts);
       setError(err.message || "Could not update alert status.");
     } finally {
       setUpdatingId("");
@@ -388,6 +409,30 @@ function dismissNotification(id) {
           </div>
         </header>
 
+        {!dashboardKey && (
+          <div className="error-banner" style={{ justifyContent: "space-between", gap: "12px" }}>
+            <span>Enter Dashboard API Key (stored in sessionStorage only):</span>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!keyInput.trim()) return;
+                window.sessionStorage.setItem(DASHBOARD_KEY_STORAGE, keyInput.trim());
+                setDashboardKey(keyInput.trim());
+                setKeyInput("");
+              }}
+              style={{ display: "flex", gap: "8px" }}
+            >
+              <input
+                type="password"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value)}
+                placeholder="X-Dashboard-Key"
+              />
+              <button type="submit">Connect</button>
+            </form>
+          </div>
+        )}
+
         {error && (
           <div className="error-banner">
             <AlertTriangle size={18} />
@@ -577,16 +622,17 @@ function dismissNotification(id) {
         </section>
 
         
+        {SHOW_OFFLINE_EVAL && (
         <section className="evaluation-panel" id="evaluation">
           <div className="evaluation-icon">
             <CheckCircle2 size={21} />
           </div>
 
           <div>
-            <h3>Detection Evaluation</h3>
+            <h3>Offline evaluation (static file)</h3>
             <p>
               Performance comparison of rule-based, machine-learning,
-              and hybrid intrusion detection.
+              and hybrid intrusion detection from static test-set results.
             </p>
           </div>
 
@@ -663,6 +709,7 @@ function dismissNotification(id) {
             false-positive count before final reporting.
           </p> */}
         </section>
+        )}
 
 
         <footer>

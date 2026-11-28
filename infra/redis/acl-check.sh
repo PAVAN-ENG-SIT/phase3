@@ -3,11 +3,56 @@ set -euo pipefail
 
 REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 REDIS_PORT="${REDIS_PORT:-6379}"
-REDIS_PROXY_PASSWORD="${REDIS_PROXY_PASSWORD:-change_me_redis_proxy}"
-REDIS_WATCHMAN_PASSWORD="${REDIS_WATCHMAN_PASSWORD:-change_me_redis_watchman}"
+REDIS_PROXY_PASSWORD="${REDIS_PROXY_PASSWORD:?REDIS_PROXY_PASSWORD must be set}"
+REDIS_WATCHMAN_PASSWORD="${REDIS_WATCHMAN_PASSWORD:?REDIS_WATCHMAN_PASSWORD must be set}"
+REDIS_BUILD_PASSWORD="${REDIS_BUILD_PASSWORD:?REDIS_BUILD_PASSWORD must be set}"
 
-echo "Checking nidams_proxy..."
-redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" --user nidams_proxy --pass "$REDIS_PROXY_PASSWORD" PING
-echo "Checking nidams_watchman..."
-redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" --user nidams_watchman --pass "$REDIS_WATCHMAN_PASSWORD" PING
-echo "ACL check passed."
+CHECKS=0
+
+assert_allowed() {
+  local user="$1" pass="$2" desc="$3"
+  shift 3
+  CHECKS=$((CHECKS + 1))
+  local out
+  if ! out=$(REDISCLI_AUTH="$pass" redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" --no-auth-warning --user "$user" "$@" 2>&1); then
+    echo "FAIL [$CHECKS] $desc (expected allowed, got error: $out)"
+    exit 1
+  fi
+  if [[ "$out" == *"NOPERM"* || "$out" == *"ERR"* ]]; then
+    echo "FAIL [$CHECKS] $desc (expected allowed, got: $out)"
+    exit 1
+  fi
+  echo "PASS [$CHECKS] $desc"
+}
+
+assert_denied() {
+  local user="$1" pass="$2" desc="$3"
+  shift 3
+  CHECKS=$((CHECKS + 1))
+  local out
+  out=$(REDISCLI_AUTH="$pass" redis-cli -h "$REDIS_HOST" -p "$REDIS_PORT" --no-auth-warning --user "$user" "$@" 2>&1 || true)
+  if [[ "$out" != *"NOPERM"* ]]; then
+    echo "FAIL [$CHECKS] $desc (expected NOPERM, got: $out)"
+    exit 1
+  fi
+  echo "PASS [$CHECKS] $desc"
+}
+
+# nidams_proxy (5 checks)
+assert_allowed "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy XADD security:requests" XADD security:requests "*" ts "0" site_id "acl-check" ip "127.0.0.1" method "GET" path "/" query_length "0" status "200" bytes "0" duration_ms "1" user_agent "acl-check"
+assert_allowed "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy INCR security:acl-check:counter" INCR security:acl-check:counter
+assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy FLUSHALL denied" FLUSHALL
+assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy CONFIG GET denied" CONFIG GET "*"
+assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy ACL LIST denied" ACL LIST
+
+# nidams_watchman (4 checks)
+assert_allowed "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XREADGROUP security:requests" XREADGROUP GROUP acl-check-group acl-check-consumer COUNT 1 STREAMS security:requests ">"
+assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman SET denied" SET security:acl-check:forbidden 1
+assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XADD denied" XADD security:requests "*" ts "0"
+assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman PUBLISH denied" PUBLISH logs:test "forbidden"
+
+# build (2 checks)
+assert_allowed "build" "$REDIS_BUILD_PASSWORD" "build PUBLISH logs:x" PUBLISH logs:x "acl-check"
+assert_denied  "build" "$REDIS_BUILD_PASSWORD" "build GET denied" GET logs:x
+
+echo "All $CHECKS Redis ACL checks passed."

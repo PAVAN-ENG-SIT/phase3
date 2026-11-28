@@ -4,14 +4,10 @@ config:
 	docker compose config
 
 test:
-	@echo "=== Checking detector-api Python syntax ==="
-	python -m py_compile services/detector-api/main.py services/detector-api/database.py services/detector-api/models.py services/detector-api/schemas.py
-	@echo "=== Checking watchman Python syntax ==="
-	python -m py_compile services/watchman/detect.py services/watchman/watchman_runner.py
-	@echo "=== Checking Node.js syntax (api, build, edge-proxy) ==="
-	node --check apps/api/index.js
-	node --check apps/build/script.js
-	node --check apps/edge-proxy/index.js
+	cd apps/api && npm test
+	cd apps/edge-proxy && npm test
+	cd services/detector-api && pytest tests
+	cd services/watchman && pytest tests
 
 acl-check:
 	bash infra/redis/acl-check.sh

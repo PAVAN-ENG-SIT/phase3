@@ -1,0 +1,92 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const http = require('node:http')
+const { EventEmitter } = require('node:events')
+const {
+  createEdgeProxyApp,
+  validateSubdomain,
+  sanitizePath,
+  getClientIp,
+  parseTrustedProxies,
+} = require('../index')
+
+test('D-03: validateSubdomain allows valid slugs and rejects localhost/IPs', () => {
+  assert.equal(validateSubdomain('my-site1.localhost:8080'), 'my-site1')
+  assert.equal(validateSubdomain('a.example.com'), 'a')
+  assert.equal(validateSubdomain('localhost:8080'), null)
+  assert.equal(validateSubdomain('127.0.0.1:8080'), null)
+  assert.equal(validateSubdomain('..bad.localhost'), null)
+  assert.equal(validateSubdomain('-bad.localhost'), null)
+})
+
+test('D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e', () => {
+  assert.deepEqual(sanitizePath('/'), { pathOnly: '/', mappedPath: '/index.html', queryLength: 0 })
+  assert.deepEqual(sanitizePath('/docs/?q=123'), { pathOnly: '/docs/', mappedPath: '/docs/index.html', queryLength: 5 })
+  assert.deepEqual(sanitizePath('/app.js?v=2'), { pathOnly: '/app.js', mappedPath: '/app.js', queryLength: 3 })
+  assert.equal(sanitizePath('/../etc/passwd'), null)
+  assert.equal(sanitizePath('/%2e%2e/secret'), null)
+})
+
+test('D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches', () => {
+  const req = { socket: { remoteAddress: '10.0.0.5' }, headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.5' } }
+  assert.equal(getClientIp(req, null), '10.0.0.5')
+  assert.equal(getClientIp(req, parseTrustedProxies('10.0.0.1')), '10.0.0.5')
+  assert.equal(getClientIp(req, parseTrustedProxies('10.0.0.5')), '203.0.113.9')
+})
+
+function sendReq(port, path, hostHeader) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { hostname: '127.0.0.1', port, path, method: 'GET', headers: { Host: hostHeader } },
+      (res) => {
+        res.resume()
+        res.on('end', () => resolve(res.statusCode))
+      }
+    )
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+test('D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking', async () => {
+  const xaddCalls = []
+  const mockRedis = {
+    on() {},
+    async xadd(...args) {
+      xaddCalls.push(args)
+      throw new Error('simulated redis failure')
+    },
+  }
+  const fakeProxy = new EventEmitter()
+  fakeProxy.web = (req, res) => {
+    fakeProxy.emit('error', new Error('upstream down'), req, res)
+  }
+
+  const { app } = createEdgeProxyApp({
+    s3OutputBaseUrl: 'http://origin:80',
+    redisClient: mockRedis,
+    proxy: fakeProxy,
+  })
+
+  const server = http.createServer(app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+
+  try {
+    const r404 = await sendReq(port, '/', 'localhost:8080')
+    assert.equal(r404, 404)
+
+    const r502 = await sendReq(port, '/test?a=1', 'demo.localhost:8080')
+    assert.equal(r502, 502)
+
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(xaddCalls.length >= 1, true)
+    const lastCall = xaddCalls[xaddCalls.length - 1]
+    assert.equal(lastCall[0], 'security:requests')
+    assert.ok(lastCall.includes('site_id'))
+    assert.ok(lastCall.includes('demo'))
+    assert.ok(lastCall.includes('query_length'))
+  } finally {
+    server.close()
+  }
+})

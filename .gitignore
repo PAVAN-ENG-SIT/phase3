@@ -23,7 +23,8 @@ dist/
 dist-ssr/
 .next/
 out/
-build/
+/build-output/
+/dist-output/
 *.tsbuildinfo
 next-env.d.ts
 .npm
@@ -51,14 +52,11 @@ coverage/
 *.lcov
 
 # Local databases and backups
-*.sql
 *.dump
 *.bak
 
 # ML / Temporary test data
 *.joblib
-access_log*.jsonl
-alerts.jsonl
 sample_alerts.json
 .ipynb_checkpoints/
 .jupyter/

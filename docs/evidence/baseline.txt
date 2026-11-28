@@ -1,0 +1,185 @@
+﻿=== git log -1 --oneline ===
+9fe778e feat: upload project to phase3 repository
+
+=== git status ===
+On branch phase3-fixes
+nothing to commit, working tree clean
+
+=== Tool versions ===
+python: Python 3.10.11
+node: v20.19.6
+npm: 10.8.2
+pytest: C:\Users\PAVAN\AppData\Local\Programs\Python\Python310\python.exe: No module named pytest
+docker: WARNING: Error loading config file: open C:\Users\PAVAN\.docker\config.json: Access is denied. Docker version 29.9.2, build a82e528
+docker-compose: Docker Compose version v5.6.1
+redis-cli: 
+psql: C:\Program Files\PostgreSQL\18\bin\psql.exe
+
+=== docker-compose config ===
+docker-compose : WARNING: Error loading config file: open C:\Users\PAVAN\.docker\config.json: Access is denied.
+At line:27 char:15
++ $baseline += (docker-compose config 2>&1)
++               ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (WARNING: Error ...cess is denied.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+name: phase_3
+services:
+  api:
+    command:
+      - sh
+      - -c
+      - npm install && node index.js
+    image: node:20-alpine
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\apps\api
+        target: /app
+        bind: {}
+    working_dir: /app
+    depends_on:
+      redis:
+        condition: service_healthy
+        required: true
+    ports:
+      - mode: ingress
+        target: 9000
+        published: "9000"
+        protocol: tcp
+      - mode: ingress
+        target: 9002
+        published: "9002"
+        protocol: tcp
+  detector-api:
+    command:
+      - uvicorn
+      - main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://nidams:change_me_postgres_password@postgres:5432/nidams
+    networks:
+      default: null
+    build:
+      context: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: true
+    ports:
+      - mode: ingress
+        target: 8000
+        published: "8000"
+        protocol: tcp
+  edge-proxy:
+    command:
+      - sh
+      - -c
+      - npm install && node index.js
+    image: node:20-alpine
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\apps\edge-proxy
+        target: /app
+        bind: {}
+    working_dir: /app
+    ports:
+      - mode: ingress
+        target: 8000
+        published: "8080"
+        protocol: tcp
+  postgres:
+    environment:
+      POSTGRES_DB: nidams
+      POSTGRES_PASSWORD: change_me_postgres_password
+      POSTGRES_USER: nidams
+    image: postgres:16-alpine
+    networks:
+      default: null
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U nidams -d nidams
+      timeout: 5s
+      interval: 5s
+      retries: 5
+    ports:
+      - mode: ingress
+        target: 5432
+        published: "5432"
+        protocol: tcp
+  redis:
+    image: redis:7-alpine
+    networks:
+      default: null
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      timeout: 5s
+      interval: 5s
+      retries: 5
+    ports:
+      - mode: ingress
+        target: 6379
+        published: "6379"
+        protocol: tcp
+  security-dashboard:
+    command:
+      - sh
+      - -c
+      - npm install && npm run dev -- --host 0.0.0.0
+    environment:
+      VITE_API_URL: http://127.0.0.1:8000
+    image: node:20-alpine
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\apps\security-dashboard
+        target: /app
+        bind: {}
+    working_dir: /app
+    ports:
+      - mode: ingress
+        target: 5173
+        published: "5173"
+        protocol: tcp
+  web:
+    command:
+      - sh
+      - -c
+      - npm install && npm run dev
+    image: node:20-alpine
+    networks:
+      default: null
+    volumes:
+      - type: bind
+        source: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\apps\web
+        target: /app
+        bind: {}
+    working_dir: /app
+    ports:
+      - mode: ingress
+        target: 3000
+        published: "3000"
+        protocol: tcp
+networks:
+  default:
+    name: phase_3_default
+
+=== py_compile ===
+py_compile exit: 0
+
+=== node --check ===
+api exit: 0
+build exit: 0
+edge-proxy exit: 0
