@@ -20,9 +20,10 @@ test('D-03: validateSubdomain allows valid slugs and rejects localhost/IPs', () 
 })
 
 test('D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e', () => {
-  assert.deepEqual(sanitizePath('/'), { pathOnly: '/', mappedPath: '/index.html', queryLength: 0 })
-  assert.deepEqual(sanitizePath('/docs/?q=123'), { pathOnly: '/docs/', mappedPath: '/docs/index.html', queryLength: 5 })
-  assert.deepEqual(sanitizePath('/app.js?v=2'), { pathOnly: '/app.js', mappedPath: '/app.js', queryLength: 3 })
+  assert.deepEqual(sanitizePath('/'), { pathOnly: '/', mappedPath: '/index.html', queryLength: 0, needsCleanCheck: false })
+  assert.deepEqual(sanitizePath('/docs/?q=123'), { pathOnly: '/docs/', mappedPath: '/docs/index.html', queryLength: 5, needsCleanCheck: false })
+  assert.deepEqual(sanitizePath('/app.js?v=2'), { pathOnly: '/app.js', mappedPath: '/app.js', queryLength: 3, needsCleanCheck: false })
+  assert.deepEqual(sanitizePath('/about'), { pathOnly: '/about', mappedPath: '/about', queryLength: 0, needsCleanCheck: true })
   assert.equal(sanitizePath('/../etc/passwd'), null)
   assert.equal(sanitizePath('/%2e%2e/secret'), null)
 })
@@ -76,7 +77,7 @@ test('D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits
     const r404 = await sendReq(port, '/', 'localhost:8080')
     assert.equal(r404, 404)
 
-    const r502 = await sendReq(port, '/test?a=1', 'demo.localhost:8080')
+    const r502 = await sendReq(port, '/test.html?a=1', 'demo.localhost:8080')
     assert.equal(r502, 502)
 
     await new Promise((r) => setTimeout(r, 20))
@@ -127,6 +128,53 @@ test('Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/ind
     })
     assert.equal(res.status, 200)
     assert.equal(res.body, '<html><body>Hello Shop1</body></html>')
+  } finally {
+    server.close()
+    origin.close()
+  }
+})
+
+test('B-2: clean URL /about maps to /about.html if present, else 404', async () => {
+  const origin = http.createServer((req, res) => {
+    if (req.url === '/__outputs/shop1/about.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<h1>About Page</h1>')
+      return
+    }
+    res.writeHead(404)
+    res.end('Not found')
+  })
+  await new Promise((resolve) => origin.listen(0, '127.0.0.1', resolve))
+  const originPort = origin.address().port
+
+  const { app } = createEdgeProxyApp({
+    s3OutputBaseUrl: `http://127.0.0.1:${originPort}/__outputs`,
+    redisClient: null,
+  })
+  const server = http.createServer(app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const proxyPort = server.address().port
+
+  const get = (p) => new Promise((resolve, reject) => {
+    const req = http.request(
+      { hostname: '127.0.0.1', port: proxyPort, path: p, method: 'GET', headers: { Host: 'shop1.localhost:8080' } },
+      (r) => {
+        let body = ''
+        r.on('data', (c) => { body += c })
+        r.on('end', () => resolve({ status: r.statusCode, body }))
+      }
+    )
+    req.on('error', reject)
+    req.end()
+  })
+
+  try {
+    const hit = await get('/about')
+    assert.equal(hit.status, 200)
+    assert.equal(hit.body, '<h1>About Page</h1>')
+
+    const miss = await get('/missing-page')
+    assert.equal(miss.status, 404)
   } finally {
     server.close()
     origin.close()

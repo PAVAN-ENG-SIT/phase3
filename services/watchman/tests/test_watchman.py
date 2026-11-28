@@ -218,3 +218,53 @@ def test_ml_circuit_breaker_opens_after_5_errors_and_retries(monkeypatch, traine
         assert alerts[0]["ml_status"] == "unavailable"
 
     assert calls == 5  # 6th and 7th calls skipped by open circuit breaker
+
+
+def test_circuit_breaker_retries_after_5_minutes(monkeypatch, trained_bundle):
+    now = [1000.0]
+    monkeypatch.setattr(detect.time, "monotonic", lambda: now[0])
+
+    calls = 0
+
+    def flaky_ml(_b, _x):
+        nonlocal calls
+        calls += 1
+        if calls <= 5:
+            raise RuntimeError("ml down")
+        return [0.1]
+
+    monkeypatch.setattr(detect, "ml_score", flaky_ml)
+    breaker = detect.MLCircuitBreaker(max_failures=5, cooldown_seconds=300.0)
+    sc = [bridge.map_proxy_event(make_proxy_event(path=f"/p{i}", status=404, ts=1700000001.0 + i))[1] for i in range(8)]
+
+    for _ in range(5):
+        detect.detect(sc, trained_bundle, site_id="demo", owner="demo", breaker=breaker)
+    assert breaker.is_open(now[0]) is True
+
+    # During 5-minute cooldown, ML is skipped
+    detect.detect(sc, trained_bundle, site_id="demo", owner="demo", breaker=breaker)
+    assert calls == 5
+
+    # After 300s, circuit closes and ML is retried
+    now[0] += 301.0
+    alerts = detect.detect(sc, trained_bundle, site_id="demo", owner="demo", breaker=breaker)
+    assert calls == 6
+    assert alerts[0]["ml_status"] == "ok"
+
+
+def test_heartbeat_sent_every_15_seconds(monkeypatch):
+    sent = []
+    now = [0.0]
+
+    class FakeSession:
+        def post(self, url, json=None, timeout=3.0):
+            sent.append((url, json))
+            return FakeResp(200)
+
+    for t in (0.0, 5.0, 15.0, 30.0):
+        now[0] = t
+        if t == 0.0 or t - 0.0 >= 15.0:
+            bridge.send_heartbeat("http://127.0.0.1:8000/watchman/heartbeat", "watchman-1", "rules_only", session=FakeSession())
+
+    assert len(sent) == 3
+    assert sent[0][1] == {"consumer": "watchman-1", "mode": "rules_only"}

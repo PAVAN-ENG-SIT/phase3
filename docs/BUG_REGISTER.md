@@ -88,3 +88,15 @@ Branch: `phase3-fixes` (branched from `9fe778e`)
 | I-08 | P1 | Fix `apps/web` slug reuse bug | fixed | `apps/web/app/page.tsx` | Uses separate `slugInput` state |
 | I-09 | P1 | Wrap `JSON.parse` in socket handler in `try/catch` | fixed | `apps/web/app/page.tsx` | Wrapped in `try/catch` |
 | I-10 | P1 | `apps/web` use `npm`, commit `package-lock.json`, run `npm ci` | fixed | `apps/web/package-lock.json`, `Dockerfile` | `yarn.lock` removed, `package-lock.json` generated |
+| B-1 (Strict) | P0 | Baseline `docs/evidence/baseline-2026-11-29.txt` | fixed | `docs/evidence/baseline-2026-11-29.txt` | Recorded `git log -1`, `git status`, and baseline test counts |
+| B-2 (Strict) | P0 | Confirm 0 `AKIA` keys in `HEAD` | fixed | — | `git grep -n "AKIA[0-9A-Z]{16}" HEAD` -> empty |
+| A-1 (Strict) | P0 | Restore `schema.sql` -> `db/migrations/001_deployments.sql` | fixed | `db/migrations/001_deployments.sql`, `docs/RUN_LOCAL.md` | Exact `deployments` + `deployment_logs` + RLS policies restored |
+| A-2 (Strict) | P0 | Restore `apps/web` from `mini_vercel/frontend` | fixed | `apps/web/*` | Next `16.4.3`, `(auth)`, `src/proxy.ts`, `src/lib/supabase/*`, `dashboard/*`, `npm run build` OK |
+| A-3 (Strict) | P0 | `next 16.4.3` and `express 5.3.0` everywhere | fixed | `apps/*/package.json`, `package-lock.json` | `Select-String` -> `next 16.4.3`, `express ^5.3.0` |
+| A-4..A-9 (Strict) | P0 | Supabase JWT auth, service-role `deployments`/`deployment_logs`, `statusFromLog`, split tests | fixed | `apps/api/index.js`, `apps/build/script.js`, `apps/api/test/api.test.js` | `apps/api` `npm test` -> `9/9` passed |
+| B-2 (Strict) | P0 | Edge proxy clean URL mapping (`/about` -> `/about.html` or `404`) | fixed | `apps/edge-proxy/index.js`, `apps/edge-proxy/test/proxy.test.js` | `apps/edge-proxy` `npm test` -> `6/6` passed |
+| C-1..C-2 (Strict) | P0 | ML fallback tests + circuit breaker + 15s heartbeat + banner endpoint test | fixed | `services/watchman/*`, `services/detector-api/*`, `apps/security-dashboard/src/App.jsx` | `services/watchman` `pytest` -> `15/15` passed; `test_watchman_heartbeat_updates_status` added (blocked on `DATABASE_URL`) |
+| D-1..D-3 (Strict) | P0 | Remove `api`/`web` from Compose; validate config; `docker compose build` | blocked | `docker-compose.yml` | `docker-compose config --quiet` -> exit `0`; `docker compose build` blocked (Docker Desktop not running) |
+| E-1..E-3 (Strict) | P1 | Real `demo-app` static page + build test + README SSR note | fixed | `demo-app/src/main.js`, `demo-app/package.json`, `README.md` | `demo-app` `npm test` -> `dist/index.html OK` |
+| F-1..F-4 (Strict) | P0 | Cloud AWS templates, push scripts, `s3-smoke.ps1` | not run | `infra/aws/*`, `scripts/push-builder.*`, `scripts/s3-smoke.ps1`, `docs/AWS_SETUP.md` | Verified placeholders; cloud steps NOT RUN until user executes |
+| G-1..G-7 (Strict) | P0 | Secret scan, `ENVIRONMENT.md`, `architecture.md`, remove `vercel-diagram.png`, `REPORT.md`, `BUG_REGISTER.md` | fixed | `docs/*`, `.env.example`, `.env` | Secret scan -> 0 real secrets; all docs synced |

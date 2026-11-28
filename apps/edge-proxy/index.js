@@ -1,6 +1,9 @@
 const express = require('express')
 const httpProxy = require('http-proxy')
 const net = require('net')
+const path = require('path')
+const http = require('http')
+const https = require('https')
 const Redis = require('ioredis')
 
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
@@ -31,13 +34,27 @@ function validateSubdomain(hostname) {
   return SUBDOMAIN_RE.test(sub) ? sub : null
 }
 
+function checkUpstreamExists(urlStr) {
+  return new Promise((resolve) => {
+    const mod = urlStr.startsWith('https:') ? https : http
+    const req = mod.request(urlStr, { method: 'HEAD', timeout: 3000 }, (res) => {
+      res.resume()
+      resolve(res.statusCode >= 200 && res.statusCode < 300)
+    })
+    req.on('error', () => resolve(false))
+    req.on('timeout', () => { req.destroy(); resolve(false) })
+    req.end()
+  })
+}
+
 function sanitizePath(rawUrl) {
   if (!rawUrl || TRAVERSAL_RE.test(rawUrl)) return null
   const qIdx = rawUrl.indexOf('?')
   const pathOnly = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx)
   const queryStr = qIdx === -1 ? '' : rawUrl.slice(qIdx + 1)
   const mappedPath = pathOnly.endsWith('/') ? `${pathOnly}index.html` : pathOnly
-  return { pathOnly, mappedPath, queryLength: queryStr.length }
+  const needsCleanCheck = !pathOnly.endsWith('/') && !path.posix.extname(pathOnly)
+  return { pathOnly, mappedPath, queryLength: queryStr.length, needsCleanCheck }
 }
 
 function createEdgeProxyApp(options = {}) {
@@ -96,7 +113,7 @@ function createEdgeProxyApp(options = {}) {
     res.status(200).json({ status: 'ok' })
   })
 
-  app.use((req, res) => {
+  app.use(async (req, res) => {
     const startNs = process.hrtime.bigint()
     const siteId = validateSubdomain(req.headers.host || req.hostname)
     const clientIp = getClientIp(req, trustedProxies)
@@ -154,7 +171,16 @@ function createEdgeProxyApp(options = {}) {
     }
 
     req._siteId = siteId
-    req._mappedPath = parsed.mappedPath
+    if (parsed.needsCleanCheck) {
+      const cleanPath = `${parsed.pathOnly}.html`
+      const exists = await checkUpstreamExists(`${s3Origin}${s3BasePath}/${siteId}${cleanPath}`)
+      if (!exists) {
+        return res.status(404).json({ error: 'Not found' })
+      }
+      req._mappedPath = cleanPath
+    } else {
+      req._mappedPath = parsed.mappedPath
+    }
     return proxy.web(req, res, { target: s3Origin, changeOrigin: true, proxyTimeout: 10_000, timeout: 10_000 })
   })
 

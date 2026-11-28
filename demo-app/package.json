@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vite build && node -e \"const fs=require('fs');const h=fs.readFileSync('dist/index.html','utf8');if(!h.includes('NIDAMS Hybrid Demo App'))process.exit(1);console.log('demo-app dist/index.html OK')\""
   },
   "devDependencies": {
     "vite": "^5.4.11"

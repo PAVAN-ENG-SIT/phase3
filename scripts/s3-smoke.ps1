@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Bucket,
     [string]$Region = $(if ($env:AWS_REGION) { $env:AWS_REGION } else { "ap-southeast-2" }),
-    [string]$Slug = "smoke-test-site"
+    [string]$Slug = ("smoke-" + (Get-Random -Minimum 1000 -Maximum 9999))
 )
 $ErrorActionPreference = "Stop"
 

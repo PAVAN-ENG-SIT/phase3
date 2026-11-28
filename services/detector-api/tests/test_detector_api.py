@@ -135,3 +135,19 @@ def test_patch_alert_sets_status_and_timestamps(seeded_site, monkeypatch):
     assert body["status"] == "acknowledged"
     assert body["acknowledged_at"] is not None
     assert body["changed_by"] == "analyst"
+
+
+def test_watchman_heartbeat_updates_status(monkeypatch):
+    monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+    client = TestClient(app)
+
+    r_hb = client.post("/watchman/heartbeat", json={"consumer": "watchman-1", "mode": "rules_only"})
+    assert r_hb.status_code == 200
+
+    r_st = client.get("/watchman/status", headers={"X-Dashboard-Key": "dash-secret"})
+    assert r_st.status_code == 200
+    assert r_st.json()["mode"] == "rules_only"
+
+    r_hb2 = client.post("/watchman/heartbeat", json={"consumer": "watchman-1", "mode": "hybrid"})
+    assert r_hb2.status_code == 200
+    assert client.get("/watchman/status", headers={"X-Dashboard-Key": "dash-secret"}).json()["mode"] == "hybrid"

@@ -28,8 +28,14 @@
 
 | Variable | Used By | Required | Notes |
 |---|---|---|---|
-| `CLOUD_REDIS_URL` | `apps/api` | Yes | Hosted `rediss://` URL for `deployments:owners` and `logs:*`. |
-| `PLATFORM_API_TOKEN` | `apps/api` | Yes | Bearer token for `POST /project` and Socket.IO auth. |
+| `CLOUD_REDIS_URL` | `apps/api` | Yes | Hosted `rediss://` URL for `logs:*` and `deployments:owners` cache. |
+| `SUPABASE_URL` | `apps/api` | Yes | Supabase project URL. |
+| `SUPABASE_ANON_KEY` | Reference / Web | Yes | Supabase anon key (used as `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `apps/web`). |
+| `SUPABASE_SERVICE_ROLE_KEY` | `apps/api` | Yes | Server-only service role key for ownership checks and `deployment_logs` writes. |
+| `NEXT_PUBLIC_SUPABASE_URL` | `apps/web` | Yes | Public Supabase project URL. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `apps/web` | Yes | Public Supabase anon key. |
+| `NEXT_PUBLIC_API_URL` | `apps/web` | Optional | Defaults to `http://localhost:9000`. |
+| `NEXT_PUBLIC_SOCKET_URL` | `apps/web` | Optional | Defaults to `http://localhost:9002`. |
 | `AWS_REGION` | `apps/api` | Yes | AWS region for ECS `RunTask`. |
 | `AWS_PROFILE` | `apps/api` (host) | Yes (local) | Named AWS CLI profile (`nidams-api`). |
 | `ECS_CLUSTER` | `apps/api` | Yes | ECS cluster name/ARN. |
@@ -39,14 +45,12 @@
 | `WEB_ORIGIN` | `apps/api` | Optional | Defaults to `http://localhost:3000`. |
 | `PREVIEW_URL_TEMPLATE` | `apps/api` | Optional | Defaults to `http://{slug}.localhost:8080`. |
 | `PORT` / `SOCKET_PORT` | `apps/api` | Optional | Defaults to `9000` / `9002`. |
-| `NEXT_PUBLIC_API_URL` | `apps/web` | Optional | Defaults to `http://localhost:9000`. |
-| `NEXT_PUBLIC_SOCKET_URL` | `apps/web` | Optional | Defaults to `http://localhost:9002`. |
 
 ## 3. AWS Task Definition (`apps/build`)
 
 | Variable | Source | Required | Notes |
 |---|---|---|---|
-| `BUILD_REDIS_URL` | Secrets Manager (`nidams/build/redis-url`) | Yes | Hosted `rediss://` URL. Use a publish-only ACL user if your provider supports Redis ACLs; otherwise build isolation is not enforced by Redis. |
+| `BUILD_REDIS_URL` | Secrets Manager (`nidams/build/redis-url`) | Yes | Secret reference only (never in `RunTask` overrides). |
 | `S3_BUCKET` | Task definition `environment` | Yes | Target S3 bucket for `__outputs/<PROJECT_ID>/`. |
 | `AWS_REGION` | Task definition `environment` | Yes | S3 bucket region. |
 | `BUILD_OUTPUT_DIR` | Task definition `environment` | Optional | Defaults to `dist` (set `out` for Next.js static export). |

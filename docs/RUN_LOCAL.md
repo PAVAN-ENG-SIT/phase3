@@ -2,6 +2,10 @@
 
 In hybrid mode, security services run in Docker Compose while the platform API and Next.js web app run on your host machine.
 
+## 0. One-Time Supabase Schema Setup
+
+Open your Supabase Dashboard → **SQL Editor → New query**, paste the contents of [db/migrations/001_deployments.sql](../db/migrations/001_deployments.sql), and run it to create `public.deployments`, `public.deployment_logs`, and their RLS policies.
+
 ## 1. Start Local Services (Docker Compose)
 
 ```powershell

@@ -81,7 +81,7 @@ async function init() {
       { stdio: 'inherit' }
     )
   } catch (err) {
-    await publishLog(`Clone failed: ${err?.message || 'git clone error'}`)
+    await publishLog(`Deployment failed: clone error (${err?.message || 'git clone'})`)
     await publisher.quit()
     process.exit(1)
   }
@@ -101,14 +101,14 @@ async function init() {
 
   p.on('close', async (code) => {
     if (code !== 0) {
-      await publishLog(`Build failed with exit code ${code}`)
+      await publishLog(`Deployment failed: build exited with code ${code}`)
       await publisher.quit()
       process.exit(code || 1)
     }
 
     const distFolderPath = path.join(outDirPath, cfg.outputDir)
     if (!fs.existsSync(distFolderPath)) {
-      await publishLog(`Build failed: output directory '${cfg.outputDir}' not found`)
+      await publishLog(`Deployment failed: output directory '${cfg.outputDir}' not found`)
       await publisher.quit()
       process.exit(1)
     }
@@ -130,7 +130,7 @@ async function init() {
       await s3Client.send(command)
       await publishLog(`uploaded ${file}`)
     }
-    await publishLog('Done')
+    await publishLog('Deployment Complete!')
     await publisher.quit()
   })
 }

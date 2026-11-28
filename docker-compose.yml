@@ -89,26 +89,6 @@ services:
       detector-api:
         condition: service_healthy
 
-  api:
-    profiles: ["optional"]
-    build:
-      context: ./apps/api
-    environment:
-      PORT: 9000
-      SOCKET_PORT: 9002
-      CLOUD_REDIS_URL: ${CLOUD_REDIS_URL:-}
-      PLATFORM_API_TOKEN: ${PLATFORM_API_TOKEN:-}
-      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
-      PREVIEW_URL_TEMPLATE: ${PREVIEW_URL_TEMPLATE:-http://{slug}.localhost:8080}
-      AWS_REGION: ${AWS_REGION:-ap-southeast-2}
-      ECS_CLUSTER: ${ECS_CLUSTER:-}
-      ECS_TASK_DEFINITION: ${ECS_TASK_DEFINITION:-}
-      ECS_SUBNETS: ${ECS_SUBNETS:-}
-      ECS_SECURITY_GROUPS: ${ECS_SECURITY_GROUPS:-}
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9002:9002"
-
   edge-proxy:
     build:
       context: ./apps/edge-proxy
@@ -122,16 +102,6 @@ services:
     depends_on:
       redis:
         condition: service_healthy
-
-  web:
-    profiles: ["optional"]
-    build:
-      context: ./apps/web
-    environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:9000}
-      NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-http://localhost:9002}
-    ports:
-      - "127.0.0.1:3000:3000"
 
   security-dashboard:
     build:
