@@ -235,6 +235,25 @@ def update_alert_status(
     return alert
 
 
+_watchman_status: dict[str, str | None] = {"mode": "hybrid", "consumer": None, "last_seen": None}
+
+
+@app.post("/watchman/heartbeat")
+def watchman_heartbeat(payload: dict):
+    mode = payload.get("mode")
+    if mode not in ("hybrid", "rules_only"):
+        raise HTTPException(status_code=422, detail="mode must be hybrid or rules_only")
+    _watchman_status["mode"] = mode
+    _watchman_status["consumer"] = payload.get("consumer")
+    _watchman_status["last_seen"] = datetime.now(timezone.utc).isoformat()
+    return {"status": "ok", "mode": mode}
+
+
+@app.get("/watchman/status", dependencies=[Depends(require_dashboard_key)])
+def get_watchman_status():
+    return _watchman_status
+
+
 @app.get("/stats", dependencies=[Depends(require_dashboard_key)])
 def get_stats(db: Session = Depends(get_db)):
     severity_rows = db.execute(

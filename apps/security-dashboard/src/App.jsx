@@ -74,6 +74,7 @@ function App() {
     () => window.sessionStorage.getItem(DASHBOARD_KEY_STORAGE) || ""
   );
   const [keyInput, setKeyInput] = useState("");
+  const [watchmanMode, setWatchmanMode] = useState("hybrid");
   const inFlightRef = useRef(false);
 
 const loadDashboard = useCallback(async () => {
@@ -86,9 +87,10 @@ const loadDashboard = useCallback(async () => {
     setError("");
     const headers = { "X-Dashboard-Key": dashboardKey };
 
-    const [statsResponse, alertsResponse] = await Promise.all([
+    const [statsResponse, alertsResponse, statusResponse] = await Promise.all([
       fetch(`${API}/stats`, { headers }),
       fetch(`${API}/alerts?limit=100`, { headers }),
+      fetch(`${API}/watchman/status`, { headers }),
     ]);
 
     if (!statsResponse.ok) {
@@ -96,6 +98,10 @@ const loadDashboard = useCallback(async () => {
     }
     if (!alertsResponse.ok) {
       throw new Error(`Alerts request failed (HTTP ${alertsResponse.status}).`);
+    }
+    if (statusResponse.ok) {
+      const wm = await statusResponse.json();
+      if (wm?.mode) setWatchmanMode(wm.mode);
     }
 
     const [statsData, alertsData] = await Promise.all([
@@ -430,6 +436,13 @@ function dismissNotification(id) {
               />
               <button type="submit">Connect</button>
             </form>
+          </div>
+        )}
+
+        {watchmanMode === "rules_only" && (
+          <div className="error-banner">
+            <AlertTriangle size={18} />
+            Watchman is running in rules_only mode (ML model unavailable).
           </div>
         )}
 

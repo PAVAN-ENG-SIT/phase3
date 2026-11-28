@@ -74,6 +74,7 @@ class Alert(Base):
     detected_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
     rule_triggered: Mapped[str | None] = mapped_column(String(100), nullable=True)
     ml_flag: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ml_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     anomaly_score: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     severity: Mapped[str] = mapped_column(String(20), nullable=False)

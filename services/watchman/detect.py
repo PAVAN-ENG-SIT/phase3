@@ -13,6 +13,7 @@ resp_ms (user_agent / login_user / label are ignored by the model on purpose).
 import os
 import re
 import sys
+import time
 import uuid
 import datetime as dt
 from urllib.parse import unquote_plus
@@ -119,9 +120,52 @@ def severity(rule: str, ml_flag: bool, score: float) -> str:
     return "Low"
 
 
+class MLCircuitBreaker:
+    """Skips ML for cooldown_seconds after max_failures consecutive ML errors."""
+
+    def __init__(self, max_failures: int = 5, cooldown_seconds: float = 300.0):
+        self.max_failures = max_failures
+        self.cooldown_seconds = cooldown_seconds
+        self.consecutive_failures = 0
+        self.open_until = 0.0
+
+    def is_open(self, now: float | None = None) -> bool:
+        t = time.monotonic() if now is None else now
+        return t < self.open_until
+
+    def record_success(self):
+        self.consecutive_failures = 0
+        self.open_until = 0.0
+
+    def record_failure(self, now: float | None = None):
+        t = time.monotonic() if now is None else now
+        self.consecutive_failures += 1
+        if self.consecutive_failures >= self.max_failures:
+            self.open_until = t + self.cooldown_seconds
+
+
+def load_model(model_path: str | None = None) -> dict | None:
+    """Load joblib model bundle; return None on missing or corrupt file (rules-only fallback)."""
+    path = model_path or MODEL_PATH
+    try:
+        bundle = joblib.load(path)
+        if not isinstance(bundle, dict) or "model" not in bundle or "scaler" not in bundle:
+            raise ValueError("Invalid model bundle format")
+        return bundle
+    except Exception as exc:
+        print(f"[watchman] WARNING: Could not load ML model '{path}' ({type(exc).__name__}: {exc}); starting in rules_only mode.")
+        return None
+
+
 # ------------------------------------------------------------------ detect (used by the runner)
-def detect(records, bundle, site_id="shop1", owner="owner1") -> list:
-    """All `records` are treated as ONE window (the runner passes the last ~60 s of logs)."""
+def detect(
+    records,
+    bundle,
+    site_id="shop1",
+    owner="owner1",
+    breaker: MLCircuitBreaker | None = None,
+) -> list:
+    """All `records` are treated as ONE window. Rules always run; ML is optional with fallback."""
     if not records:
         return []
     df = pd.DataFrame(records)
@@ -130,15 +174,41 @@ def detect(records, bundle, site_id="shop1", owner="owner1") -> list:
     for ip, g in df.groupby("ip"):
         f = ip_features(g)
         rule = rule_name(f)
-        score = float(np.clip(ml_score(bundle, pd.DataFrame([f]))[0], 0.0, 1.0))
-        # ML needs a little evidence: 1-2 requests is a half-seen session, not a behaviour
-        ml_flag = bool(f["n_requests"] >= ML_MIN_REQUESTS and score >= bundle["threshold"])
+
+        ml_flag = False
+        score = None
+        ml_status = "unavailable"
+
+        if bundle is not None and (breaker is None or not breaker.is_open()):
+            try:
+                raw_score = float(np.clip(ml_score(bundle, pd.DataFrame([f]))[0], 0.0, 1.0))
+                score = round(raw_score, 3)
+                ml_flag = bool(f["n_requests"] >= ML_MIN_REQUESTS and raw_score >= bundle["threshold"])
+                ml_status = "ok"
+                if breaker is not None:
+                    breaker.record_success()
+            except Exception as exc:
+                print(f"[watchman] WARNING: ML scoring failed ({type(exc).__name__}: {exc}); falling back to rules.")
+                ml_flag = False
+                score = None
+                ml_status = "unavailable"
+                if breaker is not None:
+                    breaker.record_failure()
+
         if not rule and not ml_flag:
             continue
-        # ML-only alert that looks like repeated failed logins = low-and-slow brute force
+
         threat = rule or "anomaly"
         if not rule and ml_flag and f["failed_logins"] >= 3 and f["login_fail_ratio"] >= 0.8:
             threat = "brute_force"
+
+        if rule and ml_flag:
+            detected_by = "hybrid"
+        elif rule:
+            detected_by = "rules"
+        else:
+            detected_by = "ml"
+
         iso = lambda t: dt.datetime.fromtimestamp(t).astimezone().isoformat(timespec="seconds")
         alerts.append({
             "schema_version": "1.1",
@@ -151,11 +221,12 @@ def detect(records, bundle, site_id="shop1", owner="owner1") -> list:
             "src_ip": ip,
             "dst_ip": None,
             "threat_type": threat,
-            "detected_by": "hybrid" if (rule and ml_flag) else ("rule" if rule else "ml"),
+            "detected_by": detected_by,
             "rule_triggered": rule or None,
             "ml_flag": bool(ml_flag),
-            "anomaly_score": round(score, 3),
-            "severity": severity(rule, ml_flag, score),
+            "ml_status": ml_status,
+            "anomaly_score": score,
+            "severity": severity(rule, ml_flag, score if score is not None else 0.0),
             "features": {k: (round(f[k], 3) if isinstance(f[k], float) else f[k])
                          for k in ["n_requests", "req_rate", "failed_logins", "unique_paths",
                                    "ratio_4xx", "suspicious_query", "top_path"]},

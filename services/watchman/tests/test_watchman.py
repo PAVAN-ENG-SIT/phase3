@@ -152,3 +152,69 @@ def test_restart_replays_pending_events(monkeypatch, trained_bundle):
     assert calls[1] == {"security:requests": "0"}
     assert calls[2] == {"security:requests": ">"}
     fake_redis.xack.assert_called_once()
+
+
+def test_missing_model_fallback_produces_rules_alerts(tmp_path):
+    assert detect.load_model(str(tmp_path / "missing.joblib")) is None
+
+    # Brute force
+    bf = [bridge.map_proxy_event(make_proxy_event(path="/login", method="POST", status=401, ts=1700000001.0 + i))[1] for i in range(6)]
+    bf_alerts = detect.detect(bf, None, site_id="demo", owner="demo")
+    assert len(bf_alerts) == 1
+    assert bf_alerts[0]["threat_type"] == "brute_force"
+    assert bf_alerts[0]["detected_by"] == "rules"
+    assert bf_alerts[0]["ml_status"] == "unavailable"
+
+    # Path scan
+    sc = [bridge.map_proxy_event(make_proxy_event(path=f"/p{i}", status=404, ts=1700000001.0 + i))[1] for i in range(8)]
+    sc_alerts = detect.detect(sc, None, site_id="demo", owner="demo")
+    assert len(sc_alerts) == 1
+    assert sc_alerts[0]["threat_type"] == "path_scan"
+    assert sc_alerts[0]["detected_by"] == "rules"
+    assert sc_alerts[0]["ml_status"] == "unavailable"
+
+    # Injection
+    inj = [
+        {"ts": 1700000001.0, "ip": "203.0.113.5", "method": "GET", "path": "/search", "query": "q=' OR '1'='1", "status": 200, "bytes": 100, "resp_ms": 5.0},
+        {"ts": 1700000002.0, "ip": "203.0.113.5", "method": "GET", "path": "/search", "query": "q=<script>alert(1)</script>", "status": 200, "bytes": 100, "resp_ms": 5.0},
+    ]
+    inj_alerts = detect.detect(inj, None, site_id="demo", owner="demo")
+    assert len(inj_alerts) == 1
+    assert inj_alerts[0]["threat_type"] == "injection"
+    assert inj_alerts[0]["detected_by"] == "rules"
+    assert inj_alerts[0]["ml_status"] == "unavailable"
+
+
+def test_corrupt_model_does_not_crash(tmp_path):
+    bad_file = tmp_path / "corrupt.joblib"
+    bad_file.write_text("not-a-valid-joblib-file", encoding="utf-8")
+    assert detect.load_model(str(bad_file)) is None
+
+
+def test_rule_alert_not_removed_when_ml_finds_nothing(monkeypatch, trained_bundle):
+    monkeypatch.setattr(detect, "ml_score", lambda _b, _x: [0.0])
+    sc = [bridge.map_proxy_event(make_proxy_event(path=f"/p{i}", status=404, ts=1700000001.0 + i))[1] for i in range(8)]
+    alerts = detect.detect(sc, trained_bundle, site_id="demo", owner="demo")
+    assert len(alerts) == 1
+    assert alerts[0]["threat_type"] == "path_scan"
+    assert alerts[0]["detected_by"] == "rules"
+
+
+def test_ml_circuit_breaker_opens_after_5_errors_and_retries(monkeypatch, trained_bundle):
+    calls = 0
+
+    def failing_ml(_b, _x):
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("ml error")
+
+    monkeypatch.setattr(detect, "ml_score", failing_ml)
+    breaker = detect.MLCircuitBreaker(max_failures=5, cooldown_seconds=300.0)
+    sc = [bridge.map_proxy_event(make_proxy_event(path=f"/p{i}", status=404, ts=1700000001.0 + i))[1] for i in range(8)]
+
+    for _ in range(7):
+        alerts = detect.detect(sc, trained_bundle, site_id="demo", owner="demo", breaker=breaker)
+        assert len(alerts) == 1
+        assert alerts[0]["ml_status"] == "unavailable"
+
+    assert calls == 5  # 6th and 7th calls skipped by open circuit breaker

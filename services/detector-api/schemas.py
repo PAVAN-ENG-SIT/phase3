@@ -27,9 +27,10 @@ class AlertCreate(BaseModel):
 
     threat_type: str = Field(min_length=1, max_length=50)
 
-    detected_by: Literal["rule", "ml", "hybrid"] | None = None
+    detected_by: Literal["rule", "rules", "ml", "hybrid"] | None = None
     rule_triggered: str | None = Field(default=None, max_length=100)
     ml_flag: bool | None = None
+    ml_status: Literal["ok", "unavailable"] | None = None
     anomaly_score: float | None = Field(default=None, ge=0, le=1)
 
     severity: Literal["Low", "Medium", "High", "Critical"]

@@ -20,6 +20,10 @@ def migrate():
             ALTER TABLE alerts
             ADD COLUMN IF NOT EXISTS changed_by VARCHAR(100)
         """))
+        connection.execute(text("""
+            ALTER TABLE alerts
+            ADD COLUMN IF NOT EXISTS ml_status VARCHAR(20)
+        """))
 
     print("Database migration completed successfully!")
 

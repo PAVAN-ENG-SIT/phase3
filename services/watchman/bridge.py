@@ -8,7 +8,7 @@ import joblib
 import redis
 import requests
 
-from detect import WINDOW, detect
+from detect import MLCircuitBreaker, WINDOW, detect, load_model
 
 REQUIRED_FIELDS = ("ts", "site_id", "ip", "method", "path", "status", "bytes", "duration_ms")
 
@@ -80,12 +80,13 @@ def post_alert(api_url: str, site_key: str, alert: dict, session=requests, timeo
 
 def process_entries(
     entries: list[tuple[str, dict]],
-    bundle: dict,
+    bundle: dict | None,
     site_keys: dict[str, str],
     api_url: str,
     window: int = WINDOW,
     session=requests,
     stats: dict | None = None,
+    breaker: MLCircuitBreaker | None = None,
 ) -> list[str]:
     """Score a batch of (msg_id, raw_fields) grouped by (site_id, ip, 60s window). Returns msg_ids to XACK."""
     if stats is None:
@@ -107,7 +108,7 @@ def process_entries(
     for (site_id, _w), items in buckets.items():
         msg_ids = [m for m, _ in items]
         records = [r for _, r in items]
-        alerts = detect(records, bundle, site_id=site_id, owner=site_id)
+        alerts = detect(records, bundle, site_id=site_id, owner=site_id, breaker=breaker)
         if not alerts:
             ack_ids.extend(msg_ids)
             continue
@@ -145,25 +146,46 @@ def ensure_group(r: redis.Redis, stream: str, group: str):
             raise
 
 
+def send_heartbeat(heartbeat_url: str, consumer: str, mode: str, session=requests):
+    try:
+        session.post(
+            heartbeat_url,
+            json={"consumer": consumer, "mode": mode},
+            timeout=3.0,
+        )
+    except requests.RequestException:
+        pass
+
+
 def run_bridge():
     redis_url = os.environ["REDIS_URL"]
     stream = os.getenv("REDIS_STREAM", "security:requests")
     group = os.getenv("REDIS_GROUP", "watchman-group")
     consumer = os.getenv("REDIS_CONSUMER", "watchman-1")
     api_url = os.getenv("DETECTOR_API_URL", "http://127.0.0.1:8000/alerts")
+    heartbeat_url = os.getenv("DETECTOR_HEARTBEAT_URL", api_url.rsplit("/", 1)[0] + "/watchman/heartbeat")
     site_keys_file = os.getenv("SITE_KEYS_FILE", "./site_keys.json")
     model_path = os.getenv("MODEL_PATH", "models/model.joblib")
     window = int(os.getenv("WATCHMAN_WINDOW_SECONDS", str(WINDOW)))
 
-    bundle = joblib.load(model_path)
+    bundle = load_model(model_path)
+    breaker = MLCircuitBreaker(max_failures=5, cooldown_seconds=300.0)
     r = redis.Redis.from_url(redis_url, decode_responses=True)
     ensure_group(r, stream, group)
 
     read_id = "0"  # Replay pending events first on startup
     backoff = 1.0
-    print(f"[watchman] Connected to {stream} as {group}/{consumer}, api={api_url}")
+    last_heartbeat = 0.0
+    mode = "rules_only" if bundle is None else "hybrid"
+    print(f"[watchman] Connected to {stream} as {group}/{consumer}, mode={mode}, api={api_url}")
 
     while True:
+        now = time.monotonic()
+        mode = "rules_only" if (bundle is None or breaker.is_open(now)) else "hybrid"
+        if now - last_heartbeat >= 15.0:
+            send_heartbeat(heartbeat_url, consumer, mode)
+            last_heartbeat = now
+
         resp = r.xreadgroup(group, consumer, {stream: read_id}, count=200, block=2000)
         if not resp:
             if read_id == "0":
@@ -178,7 +200,7 @@ def run_bridge():
 
         site_keys = load_site_keys(site_keys_file)
         stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-        ack_ids = process_entries(entries, bundle, site_keys, api_url, window=window, stats=stats)
+        ack_ids = process_entries(entries, bundle, site_keys, api_url, window=window, stats=stats, breaker=breaker)
         if ack_ids:
             r.xack(stream, group, *ack_ids)
 
