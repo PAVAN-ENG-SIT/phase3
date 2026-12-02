@@ -26,7 +26,7 @@ if [[ "${1:-}" == "--write-aclfile" ]]; then
   cat > "$OUT_FILE" <<EOF
 user default on >${REDIS_ADMIN_PASSWORD} ~* &* +@all
 user nidams_proxy on >${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
-user nidams_watchman on >${REDIS_WATCHMAN_PASSWORD} %R~security:requests %RW~security:incidents %RW~security:unregistered -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange +xadd
+user nidams_watchman on >${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange (~security:unregistered -@all +xadd)
 user build on >${REDIS_BUILD_PASSWORD} ~logs:* -@all +ping +xadd +expire
 user nidams_api on >${REDIS_API_PASSWORD} ~deployments:owners ~logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +hkeys +xrange +xread +xlen +xgroup +xreadgroup +xack
 EOF
@@ -40,8 +40,8 @@ rcli ACL SETUSER nidams_proxy reset on ">${REDIS_PROXY_PASSWORD}" "~security:*" 
   +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr \
   +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
 
-rcli ACL SETUSER nidams_watchman reset on ">${REDIS_WATCHMAN_PASSWORD}" "%R~security:requests" "%RW~security:incidents" "%RW~security:unregistered" "-@all" \
-  +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange +xadd
+rcli ACL SETUSER nidams_watchman reset on ">${REDIS_WATCHMAN_PASSWORD}" "~security:requests" "~security:incidents" "-@all" \
+  +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange "(" "~security:unregistered" "-@all" "+xadd" ")"
 
 rcli ACL SETUSER build reset on ">${REDIS_BUILD_PASSWORD}" "~logs:*" "-@all" +ping +xadd +expire
 

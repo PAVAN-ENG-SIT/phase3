@@ -1,0 +1,59 @@
+=== Gate 0 Evidence (2026-12-02) ===
+
+=== Step 1: infra/redis/acl.sh --write-aclfile + infra/redis/acl-check.sh (Redis 7) ===
+Wrote Redis aclfile to /out/users.acl
+PASS [1] proxy XADD security:requests
+PASS [2] proxy INCR security:acl-check:counter
+PASS [3] proxy FLUSHALL denied
+PASS [4] proxy CONFIG GET denied
+PASS [5] proxy ACL LIST denied
+PASS [6] watchman XREADGROUP security:requests
+PASS [7] watchman XACK security:requests
+PASS [8] watchman XADD security:requests denied
+PASS [9] watchman XADD security:unregistered
+PASS [10] watchman SET denied
+PASS [11] watchman PUBLISH denied
+PASS [12] build XADD logs:x
+PASS [13] build XREAD denied
+PASS [14] build GET denied
+PASS [15] api XRANGE logs:x
+PASS [16] api XREAD logs:x
+PASS [17] api HKEYS deployments:owners
+PASS [18] api XGROUP CREATE logs:x
+PASS [19] api XREADGROUP logs:x
+PASS [20] api XACK logs:x
+PASS [21] api XADD logs:x denied
+All 21 Redis ACL checks passed.
+
+=== Step 2: .env secret variable names ===
+WATCHMAN_SERVICE_KEY: set=True
+INTERNAL_API_KEY: set=True
+
+=== Step 3: services/detector-api/tests/test_detector_api.py (Postgres 16) ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api
+plugins: anyio-4.16.0
+collecting ... collected 12 items
+
+tests/test_detector_api.py::test_post_alerts_401_no_site_key PASSED      [  8%]
+tests/test_detector_api.py::test_post_alerts_401_wrong_site_key PASSED   [ 16%]
+tests/test_detector_api.py::test_post_alerts_401_revoked_site_key PASSED [ 25%]
+tests/test_detector_api.py::test_get_alerts_503_no_dashboard_key PASSED  [ 33%]
+tests/test_detector_api.py::test_get_alerts_401_wrong_dashboard_key PASSED [ 41%]
+tests/test_detector_api.py::test_post_alerts_409_duplicate_alert_id PASSED [ 50%]
+tests/test_detector_api.py::test_post_alerts_422_bad_severity PASSED     [ 58%]
+tests/test_detector_api.py::test_post_alerts_422_unknown_site PASSED     [ 66%]
+tests/test_detector_api.py::test_get_alerts_422_invalid_status_enum PASSED [ 75%]
+tests/test_detector_api.py::test_patch_alert_sets_status_and_timestamps PASSED [ 83%]
+tests/test_detector_api.py::test_watchman_heartbeat_updates_status PASSED [ 91%]
+tests/test_detector_api.py::test_cross_site_alert_isolation PASSED       [100%]
+
+======================= 12 passed, 3 warnings in 11.56s =======================
+
+=== Step 4: Live local Compose + Chrome/Edge check ===
+NOT RUN: edge-proxy failed to bind 127.0.0.1:8080 because host port 8080 is already bound by java (PID 8544).
+netstat -ano | findstr :8080:
+  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       8544
+  TCP    [::]:8080              [::]:0                 LISTENING       8544

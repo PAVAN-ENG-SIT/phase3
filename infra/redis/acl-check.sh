@@ -46,10 +46,12 @@ assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy FLUSHALL denied" FL
 assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy CONFIG GET denied" CONFIG GET "*"
 assert_denied  "nidams_proxy" "$REDIS_PROXY_PASSWORD" "proxy ACL LIST denied" ACL LIST
 
-# nidams_watchman (4 checks)
+# nidams_watchman (6 checks)
 assert_allowed "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XREADGROUP security:requests" XREADGROUP GROUP acl-check-group acl-check-consumer COUNT 1 STREAMS security:requests ">"
+assert_allowed "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XACK security:requests" XACK security:requests acl-check-group 0-0
+assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XADD security:requests denied" XADD security:requests "*" ts "0"
+assert_allowed "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XADD security:unregistered" XADD security:unregistered "*" ts "0" site_id "unknown"
 assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman SET denied" SET security:acl-check:forbidden 1
-assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XADD denied" XADD security:requests "*" ts "0"
 assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman PUBLISH denied" PUBLISH logs:test "forbidden"
 
 # build (3 checks)

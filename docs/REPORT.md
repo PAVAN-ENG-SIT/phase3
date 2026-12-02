@@ -135,9 +135,9 @@
 | `services/watchman` | `.venv\Scripts\python.exe -m pytest tests` | Rule/ML scoring, `security:unregistered` quarantine, pending replay, circuit breaker | **17 passed, 0 failed** |
 | `services/detector-api` | `.venv\Scripts\python.exe -m pytest tests/test_runtime_logs.py tests/test_p3_monitoring.py` | `WATCHMAN_SERVICE_KEY`, `INTERNAL_API_KEY`, `GET /runtime-logs` | **8 passed, 0 failed** |
 | `docker-compose config` | `docker-compose --env-file .env.example config --quiet` | Validated `127.0.0.1:8080:8080`, `APP_DOMAIN_SUFFIX`, `REDIS_URL`, and `nidams_api` consumer ACLs | **Passed (exit 0)** |
-| `infra/redis/acl-check.sh` | — | Live Redis ACL checks (19 checks incl. `nidams_api` `HKEYS`, `XGROUP`, `XREADGROUP`, `XACK`) | **NOT RUN** (no local Redis / WSL bash running) |
-| `services/detector-api/tests/test_detector_api.py` | — | Full Postgres 16 DB integration suite | **NOT RUN** (`DATABASE_URL` not configured for local Postgres 16) |
-| Local domain live test (`http://<slug>.localhost:8080`) | — | Live browser/curl check against local `edge-proxy` | **NOT RUN** (Docker Desktop daemon not running) |
+| `infra/redis/acl-check.sh` | `bash infra/redis/acl-check.sh` (Redis 7 with `acl.sh --write-aclfile`) | Selector-based `nidams_watchman` (`XREADGROUP`/`XACK` allowed, `XADD security:requests` denied, `XADD security:unregistered` allowed) + all 4 roles | **PASS (21/21)** (`docs/evidence/gate0-2026-12-02.txt`) |
+| `services/detector-api/tests/test_detector_api.py` | `.\.venv\Scripts\python.exe -m pytest tests/test_detector_api.py -v` (Postgres 16) | Full Postgres 16 DB integration suite | **PASS (12/12)** (`docs/evidence/gate0-2026-12-02.txt`) |
+| Local domain live test (`http://<slug>.localhost:8080`) | `docker-compose up -d` + Chrome & Edge + host spoof checks | `detector-api`, `postgres`, `redis`, `watchman` up; `edge-proxy` blocked on port `8080` | **NOT RUN** (port `8080` bound on host by `java` PID `8544`; `docs/evidence/gate0-2026-12-02.txt`) |
 | Step 3 AWS Deployment (Route 53, ACM, ALB/Fargate) | — | Wildcard DNS, ACM cert, HTTPS ALB -> `edge-proxy` | **NOT RUN** (awaiting explicit user approval after cost review) |
 
 ### Phase 4 Cost Estimate (AWS Step 3 — Awaiting Approval)
