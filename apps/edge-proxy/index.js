@@ -72,7 +72,14 @@ function createEdgeProxyApp(options = {}) {
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
   const redisClient = options.redisClient !== undefined
     ? options.redisClient
-    : (process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false }) : null)
+    : (process.env.REDIS_PASSWORD ? new Redis({
+        host: process.env.REDIS_HOST || 'redis',
+        port: Number(process.env.REDIS_PORT || 6379),
+        username: process.env.REDIS_USERNAME || 'nidams_proxy',
+        password: process.env.REDIS_PASSWORD,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false
+      }) : null)
 
   let redisErrorCount = 0
   let lastRedisLogAt = 0

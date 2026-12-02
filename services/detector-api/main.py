@@ -251,7 +251,15 @@ def watchman_heartbeat(payload: dict):
 
 @app.get("/watchman/status", dependencies=[Depends(require_dashboard_key)])
 def get_watchman_status():
-    return _watchman_status
+    last_seen = _watchman_status.get("last_seen")
+    heartbeat_status = "unknown"
+
+    if last_seen:
+        heartbeat_time = datetime.fromisoformat(last_seen)
+        heartbeat_age = (datetime.now(timezone.utc) - heartbeat_time).total_seconds()
+        heartbeat_status = "online" if heartbeat_age <= 45 else "offline"
+
+    return {**_watchman_status, "status": heartbeat_status}
 
 
 @app.get("/stats", dependencies=[Depends(require_dashboard_key)])

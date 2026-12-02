@@ -1,0 +1,112 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set in .env} -d ${POSTGRES_DB:?set in .env}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_ADMIN_PASSWORD: ${REDIS_ADMIN_PASSWORD:?set in .env}
+      REDIS_PROXY_PASSWORD: ${REDIS_PROXY_PASSWORD:?set in .env}
+      REDIS_WATCHMAN_PASSWORD: ${REDIS_WATCHMAN_PASSWORD:?set in .env}
+      REDIS_BUILD_PASSWORD: ${REDIS_BUILD_PASSWORD:?set in .env}
+      REDIS_API_PASSWORD: ${REDIS_API_PASSWORD:?set in .env}
+    command:
+      - sh
+      - -c
+      - |
+        cat <<EOF > /tmp/users.acl
+        user default on >$${REDIS_ADMIN_PASSWORD} ~* &* +@all
+        user nidams_proxy on >$${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
+        user nidams_watchman on >$${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange
+        user build on >$${REDIS_BUILD_PASSWORD} &logs:* -@all +ping +publish
+        user nidams_api on >$${REDIS_API_PASSWORD} ~deployments:owners &logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +psubscribe
+        EOF
+        exec redis-server --aclfile /tmp/users.acl
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$${REDIS_ADMIN_PASSWORD}\" redis-cli --no-auth-warning ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  origin:
+    profiles: ["optional"]
+    image: nginx:alpine
+    volumes:
+      - ./infra/origin:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8082:80"
+
+  detector-api:
+    build:
+      context: ./services/detector-api
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:?set in .env}
+      DASHBOARD_API_KEY: ${DASHBOARD_API_KEY:?set in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: sh -c "python migrate_db.py && uvicorn main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  watchman:
+    build:
+      context: ./services/watchman
+    environment:
+      REDIS_URL: redis://nidams_watchman:${REDIS_WATCHMAN_PASSWORD:?set in .env}@redis:6379
+      REDIS_STREAM: ${REDIS_STREAM:-security:requests}
+      REDIS_GROUP: ${REDIS_GROUP:-watchman-group}
+      REDIS_CONSUMER: ${REDIS_CONSUMER:-watchman-1}
+      DETECTOR_API_URL: http://detector-api:8000/alerts
+      SITE_KEYS_FILE: /app/site_keys.json
+      MODEL_PATH: ${MODEL_PATH:-models/model.joblib}
+      WATCHMAN_WINDOW_SECONDS: ${WATCHMAN_WINDOW_SECONDS:-60}
+    volumes:
+      - ./services/watchman/site_keys.json:/app/site_keys.json:ro
+      - ./services/watchman/models:/app/models:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      detector-api:
+        condition: service_healthy
+
+  edge-proxy:
+    build:
+      context: ./apps/edge-proxy
+    environment:
+      PROXY_PORT: 8080
+      S3_OUTPUT_BASE_URL: ${S3_OUTPUT_BASE_URL:?set in .env}
+      REDIS_URL: redis://nidams_proxy:${REDIS_PROXY_PASSWORD:?set in .env}@redis:6379
+      TRUST_PROXY: ${TRUST_PROXY:-}
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  security-dashboard:
+    build:
+      context: ./apps/security-dashboard
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://127.0.0.1:8000}
+    ports:
+      - "127.0.0.1:5173:5173"

@@ -151,3 +151,47 @@ def test_watchman_heartbeat_updates_status(monkeypatch):
     r_hb2 = client.post("/watchman/heartbeat", json={"consumer": "watchman-1", "mode": "hybrid"})
     assert r_hb2.status_code == 200
     assert client.get("/watchman/status", headers={"X-Dashboard-Key": "dash-secret"}).json()["mode"] == "hybrid"
+def test_cross_site_alert_isolation(seeded_site, monkeypatch):
+    monkeypatch.setenv("DASHBOARD_API_KEY", "dash-secret")
+    client = TestClient(app)
+
+    site_a = seeded_site
+    owner_b = f"owner-{uuid.uuid4().hex[:8]}"
+    site_b_id = f"site-{uuid.uuid4().hex[:8]}"
+    site_b_key = f"sk-{uuid.uuid4().hex}"
+
+    with SessionLocal() as db:
+        db.add(Owner(owner_id=owner_b, name="Isolation Test Owner B"))
+        db.add(Site(site_id=site_b_id, name="Isolation Test Site B", owner_id=owner_b))
+        db.add(SiteKey(
+            site_id=site_b_id,
+            key_hash=hashlib.sha256(site_b_key.encode()).hexdigest()
+        ))
+        db.commit()
+
+    alert_a = make_alert(site_a["site_id"])
+    alert_b = make_alert(site_b_id)
+
+    assert client.post(
+        "/alerts", json=alert_a, headers={"X-Site-Key": site_a["key"]}
+    ).status_code == 201
+
+    assert client.post(
+        "/alerts", json=alert_b, headers={"X-Site-Key": site_b_key}
+    ).status_code == 201
+
+    headers = {"X-Dashboard-Key": "dash-secret"}
+
+    response_a = client.get(f"/sites/{site_a['site_id']}/alerts", headers=headers)
+    response_b = client.get(f"/sites/{site_b_id}/alerts", headers=headers)
+
+    assert response_a.status_code == 200
+    assert response_b.status_code == 200
+
+    ids_a = {item["alert_id"] for item in response_a.json()}
+    ids_b = {item["alert_id"] for item in response_b.json()}
+
+    assert alert_a["alert_id"] in ids_a
+    assert alert_b["alert_id"] not in ids_a
+    assert alert_b["alert_id"] in ids_b
+    assert alert_a["alert_id"] not in ids_b

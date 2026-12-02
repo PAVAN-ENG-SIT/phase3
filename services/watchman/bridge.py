@@ -186,7 +186,13 @@ def run_bridge():
             send_heartbeat(heartbeat_url, consumer, mode)
             last_heartbeat = now
 
-        resp = r.xreadgroup(group, consumer, {stream: read_id}, count=200, block=2000)
+        try:
+            resp = r.xreadgroup(group, consumer, {stream: read_id}, count=200, block=2000)
+        except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as exc:
+            print(f"[watchman] Redis connection interrupted; retrying in {backoff:.1f}s")
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
+            continue
         if not resp:
             if read_id == "0":
                 read_id = ">"
