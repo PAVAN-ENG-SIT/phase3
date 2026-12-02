@@ -62,7 +62,8 @@ def make_alert(site_id: str, **overrides) -> dict:
     return base
 
 
-def test_post_alerts_401_no_site_key(seeded_site):
+def test_post_alerts_401_no_site_key(seeded_site, monkeypatch):
+    monkeypatch.setenv("WATCHMAN_SERVICE_KEY", "test-watchman-service-key")
     client = TestClient(app)
     r = client.post("/alerts", json=make_alert(seeded_site["site_id"]))
     assert r.status_code == 401
