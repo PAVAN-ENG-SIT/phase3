@@ -1254,3 +1254,133 @@ button.notification-icon {
     grid-template-columns: 1fr;
   }
 }
+
+/* Deployments workspace (Section 4) */
+.deploy-auth-panel,
+.deploy-submit-panel {
+  margin-bottom: 20px;
+}
+
+.deploy-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.deploy-form input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0e1420;
+  color: #e8ebf3;
+}
+
+.deploy-btn,
+.deploy-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid #4e3fd8;
+  background: #2b235a;
+  color: #e9e4ff;
+  font-weight: 600;
+}
+
+.deploy-error-text {
+  color: #f87171;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.deploy-result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #101b29;
+  border: 1px solid #243b55;
+  font-size: 13px;
+}
+
+.deploy-logs-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+
+@media (min-width: 1024px) {
+  .deploy-logs-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.deploy-log-panel {
+  min-width: 0;
+}
+
+.deploy-log-scroll {
+  margin-top: 12px;
+  max-height: 440px;
+  overflow-y: auto;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: #0b0f18;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+}
+
+.deploy-empty {
+  color: var(--muted);
+  margin: 8px 0;
+}
+
+.log-line {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.log-ts { color: #64748b; flex: 0 0 auto; }
+.log-lvl { font-weight: 700; flex: 0 0 66px; }
+.log-success .log-lvl, .log-success .log-txt { color: #4ade80; }
+.log-error .log-lvl, .log-error .log-txt { color: #f87171; }
+.log-warning .log-lvl, .log-warning .log-txt { color: #facc15; }
+.log-info .log-lvl { color: #93c5fd; }
+
+.runtime-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.runtime-table th,
+.runtime-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid #1c2434;
+}
+
+.rt-path {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rt-status { font-weight: 700; }
+.rt-ok { color: #4ade80; }
+.rt-warn { color: #facc15; }
+.rt-error { color: #f87171; }

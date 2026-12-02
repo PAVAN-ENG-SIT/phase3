@@ -41,3 +41,27 @@
 4. Edge proxy records security events (`security:requests`) only; it does not block or rate-limit at the edge.
 5. Watchman ML model is evaluated on simulated traffic only (`logs_labeled.csv`).
 6. Single local demo domain pattern (`<slug>.localhost:8080`).
+
+---
+
+## Deployments Workspace & Security Overview Separation (`ui-deployments`)
+
+### Verified Outputs
+- **A1 (`npm run build` in `apps/security-dashboard`):** Passed (`✓ 2583 modules transformed`, `dist/index.html 0.47 kB`, `dist/assets/index-C5geZEtz.css 16.83 kB`, `dist/assets/index-zvVxNa2D.js 666.25 kB`, built in `8.12s`).
+- **A2 (Overview screenshots & preservation):**
+  - Before: `docs/evidence/overview-before-1440.png`, `docs/evidence/overview-before-390.png`
+  - After: `docs/evidence/overview-after-1440.png`, `docs/evidence/overview-after-390.png`
+  - Overview extracted verbatim into `apps/security-dashboard/src/components/SecurityOverview.jsx` (only imports/props added; markup, CSS, and behavior preserved).
+- **A3 (Sidebar & hash routing):** 5 items in order (`Overview`, `Deployments`, `Security alerts`, `Threat analytics`, `Evaluation`) with active highlight via `#overview`, `#deployments`, `#alerts`, `#analytics`, `#evaluation`.
+- **A7 (Unavailable state):** `DeploymentsView.jsx` shows explicit `"Runtime logs unavailable"` when no Dashboard API Key is set or `GET /runtime-logs` fails (no mock rows).
+- **A8 (`390px` layout):** `docs/evidence/deployments-390.png` captured at `390x844`; panels stack below `1024px`.
+- **A9 (`GET /runtime-logs` pytest):** `.\.venv\Scripts\python.exe -m pytest tests/test_runtime_logs.py -v` -> **3 passed** (`test_runtime_logs_401_without_key`, `test_runtime_logs_503_when_redis_unavailable`, `test_runtime_logs_returns_mapped_entries_and_filters_by_site`).
+- **Section 7 Cleanup:** Removed tracked `App.jsx.backup_20261202_000912`, `App.jsx.backup_20261202_001012`, and `App.jsx.backup_20261202_001553` via `git rm --cached` + file deletion.
+
+### Not Run (Requires Live Stack / Cloud)
+- **A4 (Deploy demo repo -> Queued -> Building -> Successful):** **NOT RUN** — requires live Supabase Auth, Cloud Redis, AWS ECS Fargate, and running host `apps/api`.
+- **A5 (Deploy bad repo -> Failed with reason):** **NOT RUN** — requires live host `apps/api` and ECS build runner.
+- **A6 (5 proxy requests -> runtime panel within 5s):** **NOT RUN** — requires running Docker Compose stack (`redis`, `edge-proxy`, `detector-api`).
+
+### Follow-Up (Deferred per Section 2)
+- Header `"Connected"` pill in `SecurityOverview.jsx` currently displays `"Connected"` even when no `X-Dashboard-Key` has been entered (`!dashboardKey`); left untouched per Section 2 preservation rule.

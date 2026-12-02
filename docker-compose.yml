@@ -56,6 +56,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:?set in .env}
       DASHBOARD_API_KEY: ${DASHBOARD_API_KEY:?set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      REDIS_URL: redis://nidams_watchman:${REDIS_WATCHMAN_PASSWORD:?set in .env}@redis:6379
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

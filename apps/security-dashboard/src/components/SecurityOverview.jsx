@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
@@ -7,7 +6,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
-  LayoutDashboard,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -28,8 +26,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import "./App.css";
-import evaluationData from "./data/eval_results.json";
+import evaluationData from "../data/eval_results.json";
+
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const SHOW_OFFLINE_EVAL = import.meta.env.VITE_SHOW_OFFLINE_EVAL === "true";
 const DASHBOARD_KEY_STORAGE = "nidams_dashboard_key";
@@ -58,7 +56,7 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function App() {
+export default function SecurityOverview({ onAlertCountChange, onApiErrorChange }) {
   const [stats, setStats] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -78,93 +76,100 @@ function App() {
   const [watchmanStatus, setWatchmanStatus] = useState("unknown");
   const inFlightRef = useRef(false);
 
-const loadDashboard = useCallback(async () => {
-  if (!dashboardKey || inFlightRef.current) {
-    setLoading(false);
-    return;
-  }
-  inFlightRef.current = true;
-  try {
-    setError("");
-    const headers = { "X-Dashboard-Key": dashboardKey };
-
-    const [statsResponse, alertsResponse, statusResponse] = await Promise.all([
-      fetch(`${API}/stats`, { headers }),
-      fetch(`${API}/alerts?limit=100`, { headers }),
-      fetch(`${API}/watchman/status`, { headers }),
-    ]);
-
-    if (!statsResponse.ok) {
-      throw new Error(`Stats request failed (HTTP ${statsResponse.status}).`);
+  const loadDashboard = useCallback(async () => {
+    if (!dashboardKey || inFlightRef.current) {
+      setLoading(false);
+      return;
     }
-    if (!alertsResponse.ok) {
-      throw new Error(`Alerts request failed (HTTP ${alertsResponse.status}).`);
-    }
-    if (statusResponse.ok) {
-      const wm = await statusResponse.json();
-      if (wm?.mode) setWatchmanMode(wm.mode);
-      setWatchmanStatus(wm?.status || "unknown");
-    } else {
-      setWatchmanStatus("unknown");
-    }
+    inFlightRef.current = true;
+    try {
+      setError("");
+      const headers = { "X-Dashboard-Key": dashboardKey };
 
-    const [statsData, alertsData] = await Promise.all([
-      statsResponse.json(),
-      alertsResponse.json(),
-    ]);
+      const [statsResponse, alertsResponse, statusResponse] = await Promise.all([
+        fetch(`${API}/stats`, { headers }),
+        fetch(`${API}/alerts?limit=100`, { headers }),
+        fetch(`${API}/watchman/status`, { headers }),
+      ]);
 
-    setStats(statsData);
-    setAlerts(alertsData);
-
-    const currentIds = new Set(
-      alertsData.map((alert) => alert.alert_id)
-    );
-
-    // First load: remember existing alerts without pop-ups.
-    if (seenAlertIdsRef.current === null) {
-      seenAlertIdsRef.current = currentIds;
-    } else {
-      const newHighPriorityAlerts = alertsData.filter(
-        (alert) =>
-          !seenAlertIdsRef.current.has(alert.alert_id) &&
-          ["High", "Critical"].includes(alert.severity)
-      );
-
-      if (newHighPriorityAlerts.length > 0) {
-        setNotifications((previous) =>
-          [
-            ...newHighPriorityAlerts.map((alert) => ({
-              id: alert.alert_id,
-              severity: alert.severity,
-              threat: alert.threat_type,
-              src_ip: alert.src_ip,
-            })),
-            ...previous,
-          ].slice(0, 5)
-        );
+      if (!statsResponse.ok) {
+        throw new Error(`Stats request failed (HTTP ${statsResponse.status}).`);
+      }
+      if (!alertsResponse.ok) {
+        throw new Error(`Alerts request failed (HTTP ${alertsResponse.status}).`);
+      }
+      if (statusResponse.ok) {
+        const wm = await statusResponse.json();
+        if (wm?.mode) setWatchmanMode(wm.mode);
+        setWatchmanStatus(wm?.status || "unknown");
+      } else {
+        setWatchmanStatus("unknown");
       }
 
-      seenAlertIdsRef.current = new Set([
-        ...seenAlertIdsRef.current,
-        ...currentIds,
+      const [statsData, alertsData] = await Promise.all([
+        statsResponse.json(),
+        alertsResponse.json(),
       ]);
+
+      setStats(statsData);
+      setAlerts(alertsData);
+
+      const currentIds = new Set(
+        alertsData.map((alert) => alert.alert_id)
+      );
+
+      if (seenAlertIdsRef.current === null) {
+        seenAlertIdsRef.current = currentIds;
+      } else {
+        const newHighPriorityAlerts = alertsData.filter(
+          (alert) =>
+            !seenAlertIdsRef.current.has(alert.alert_id) &&
+            ["High", "Critical"].includes(alert.severity)
+        );
+
+        if (newHighPriorityAlerts.length > 0) {
+          setNotifications((previous) =>
+            [
+              ...newHighPriorityAlerts.map((alert) => ({
+                id: alert.alert_id,
+                severity: alert.severity,
+                threat: alert.threat_type,
+                src_ip: alert.src_ip,
+              })),
+              ...previous,
+            ].slice(0, 5)
+          );
+        }
+
+        seenAlertIdsRef.current = new Set([
+          ...seenAlertIdsRef.current,
+          ...currentIds,
+        ]);
+      }
+    } catch (err) {
+      setWatchmanStatus("unknown");
+      setError(
+        err?.message || "Cannot reach the backend. Check that FastAPI is running."
+      );
+    } finally {
+      inFlightRef.current = false;
+      setLoading(false);
     }
-  } catch (err) {
-    setWatchmanStatus("unknown");
-    setError(
-      err?.message || "Cannot reach the backend. Check that FastAPI is running."
-    );
-  } finally {
-    inFlightRef.current = false;
-    setLoading(false);
-  }
-}, [dashboardKey]);
+  }, [dashboardKey]);
 
   useEffect(() => {
     loadDashboard();
     const timer = setInterval(loadDashboard, 10000);
     return () => clearInterval(timer);
   }, [loadDashboard]);
+
+  useEffect(() => {
+    onAlertCountChange?.(alerts.length);
+  }, [alerts.length, onAlertCountChange]);
+
+  useEffect(() => {
+    onApiErrorChange?.(error);
+  }, [error, onApiErrorChange]);
 
   async function updateStatus(alertId, status) {
     const previousAlerts = alerts;
@@ -232,50 +237,14 @@ const loadDashboard = useCallback(async () => {
       alert.status === "new"
   ).length;
 
-function dismissNotification(id) {
-  setNotifications((previous) =>
-    previous.filter((notification) => notification.id !== id)
-  );
-}
+  function dismissNotification(id) {
+    setNotifications((previous) =>
+      previous.filter((notification) => notification.id !== id)
+    );
+  }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-icon"><Shield size={23} /></div>
-          <div>
-            <strong>NIDAMS</strong>
-            <span>SECURITY CENTER</span>
-          </div>
-        </div>
-
-        <div className="nav-caption">WORKSPACE</div>
-        <div className="nav-item active">
-          <LayoutDashboard size={18} /> Overview
-        </div>
-        <a className="nav-item" href="#alerts">
-          <ShieldAlert size={18} /> Security alerts
-          <span className="nav-count">{alerts.length}</span>
-        </a>
-        <a className="nav-item" href="#analytics">
-          <Activity size={18} /> Threat analytics
-        </a>
-        <a className="nav-item" href="#evaluation">
-          <CheckCircle2 size={18} /> Evaluation
-        </a>
-
-        <div className="sidebar-bottom">
-          <div className="system-indicator">
-            <span className="live-dot" />
-            <div>
-              <strong>Monitoring system</strong>
-              <span>{error ? "Connection issue" : "API connection active"}</span>
-            </div>
-          </div>
-          <p>NIDAMS · Development environment</p>
-        </div>
-      </aside>
-
+    <>
       <div className="toast-stack" aria-live="polite">
         {notifications.map((notification) => (
           <div
@@ -322,10 +291,21 @@ function dismissNotification(id) {
               <span className={error ? "status-dot offline" : "status-dot"} />
               {error ? "Disconnected" : "Connected"}
             </div>
+            <div className="connection-pill" title="Watchman worker status">
+              <span
+                className={`status-dot ${watchmanStatus === "offline"
+                    ? "offline"
+                    : watchmanStatus === "unknown"
+                      ? "unknown"
+                      : ""
+                  }`}
+              />
+              Watchman: {watchmanStatus.charAt(0).toUpperCase() + watchmanStatus.slice(1)}
+            </div>
             <button className="icon-button" onClick={loadDashboard} title="Refresh">
               <RefreshCw size={17} />
             </button>
-            
+
             <div className="notification-wrapper">
               <button
                 type="button"
@@ -639,94 +619,88 @@ function dismissNotification(id) {
           </div>
         </section>
 
-        
+
         {SHOW_OFFLINE_EVAL && (
-        <section className="evaluation-panel" id="evaluation">
-          <div className="evaluation-icon">
-            <CheckCircle2 size={21} />
-          </div>
+          <section className="evaluation-panel" id="evaluation">
+            <div className="evaluation-icon">
+              <CheckCircle2 size={21} />
+            </div>
 
-          <div>
-            <h3>Offline evaluation (static file)</h3>
-            <p>
-              Performance comparison of rule-based, machine-learning,
-              and hybrid intrusion detection from static test-set results.
-            </p>
-          </div>
+            <div>
+              <h3>Offline evaluation (static file)</h3>
+              <p>
+                Performance comparison of rule-based, machine-learning,
+                and hybrid intrusion detection from static test-set results.
+              </p>
+            </div>
 
-          <span className="panel-tag">EVALUATION RESULTS</span>
+            <span className="panel-tag">EVALUATION RESULTS</span>
 
-          <div className="evaluation-results">
-            {Object.entries(evaluationData.overall).map(
-              ([method, metrics]) => (
-                <div className="evaluation-card" key={method}>
-                  <h4>{method}</h4>
+            <div className="evaluation-results">
+              {Object.entries(evaluationData.overall).map(
+                ([method, metrics]) => (
+                  <div className="evaluation-card" key={method}>
+                    <h4>{method}</h4>
 
-                  <div className="evaluation-metric">
-                    <span>Precision</span>
-                    <strong>
-                      {(metrics.precision * 100).toFixed(1)}%
-                    </strong>
-                  </div>
+                    <div className="evaluation-metric">
+                      <span>Precision</span>
+                      <strong>
+                        {(metrics.precision * 100).toFixed(1)}%
+                      </strong>
+                    </div>
 
-                  <div className="evaluation-metric">
-                    <span>Recall</span>
-                    <strong>
-                      {(metrics.recall * 100).toFixed(1)}%
-                    </strong>
-                  </div>
+                    <div className="evaluation-metric">
+                      <span>Recall</span>
+                      <strong>
+                        {(metrics.recall * 100).toFixed(1)}%
+                      </strong>
+                    </div>
 
-                  <div className="evaluation-metric">
-                    <span>F1-score</span>
-                    <strong>
-                      {(metrics.f1 * 100).toFixed(1)}%
-                    </strong>
-                  </div>
+                    <div className="evaluation-metric">
+                      <span>F1-score</span>
+                      <strong>
+                        {(metrics.f1 * 100).toFixed(1)}%
+                      </strong>
+                    </div>
 
-                  <div className="evaluation-metric">
-                    <span>False-positive rate (reported)</span>
-                    <strong>
-                      {(metrics.fpr * 100).toFixed(1)}%
-                    </strong>
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-
-          <div className="attack-recall">
-            <h3>Detection Recall by Attack Type</h3>
-            <p>
-              Percentage of attack windows detected for each attack category.
-            </p>
-
-            <div className="attack-recall-table">
-              <div className="attack-recall-row attack-recall-header">
-                <span>Attack type</span>
-                <span>Rules</span>
-                <span>ML</span>
-                <span>Hybrid</span>
-              </div>
-
-              {Object.entries(evaluationData.recall_per_attack).map(
-                ([attack, scores]) => (
-                  <div className="attack-recall-row" key={attack}>
-                    <span>{attack.replaceAll("_", " ")}</span>
-                    <span>{(scores.rules * 100).toFixed(1)}%</span>
-                    <span>{(scores.ml * 100).toFixed(1)}%</span>
-                    <span>{(scores.hybrid * 100).toFixed(1)}%</span>
+                    <div className="evaluation-metric">
+                      <span>False-positive rate (reported)</span>
+                      <strong>
+                        {(metrics.fpr * 100).toFixed(1)}%
+                      </strong>
+                    </div>
                   </div>
                 )
               )}
             </div>
-          </div>
 
-          {/* <p className="evaluation-note">
-            Evaluation results are from a simulated, held-out test set.
-            Verify the reported Hybrid false-positive rate against its
-            false-positive count before final reporting.
-          </p> */}
-        </section>
+            <div className="attack-recall">
+              <h3>Detection Recall by Attack Type</h3>
+              <p>
+                Percentage of attack windows detected for each attack category.
+              </p>
+
+              <div className="attack-recall-table">
+                <div className="attack-recall-row attack-recall-header">
+                  <span>Attack type</span>
+                  <span>Rules</span>
+                  <span>ML</span>
+                  <span>Hybrid</span>
+                </div>
+
+                {Object.entries(evaluationData.recall_per_attack).map(
+                  ([attack, scores]) => (
+                    <div className="attack-recall-row" key={attack}>
+                      <span>{attack.replaceAll("_", " ")}</span>
+                      <span>{(scores.rules * 100).toFixed(1)}%</span>
+                      <span>{(scores.ml * 100).toFixed(1)}%</span>
+                      <span>{(scores.hybrid * 100).toFixed(1)}%</span>
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          </section>
         )}
 
 
@@ -735,7 +709,7 @@ function dismissNotification(id) {
           <span><span className="live-dot" /> Dashboard data refreshes every 10 seconds</span>
         </footer>
       </main>
-    </div>
+    </>
   );
 }
 
@@ -755,5 +729,3 @@ function StatCard({ label, value, detail, icon, accent }) {
 function EmptyChart({ loading }) {
   return <div className="empty-chart">{loading ? "Loading chart..." : "No chart data available"}</div>;
 }
-
-export default App;

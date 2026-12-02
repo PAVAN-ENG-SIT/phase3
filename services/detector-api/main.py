@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import redis
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -260,6 +261,49 @@ def get_watchman_status():
         heartbeat_status = "online" if heartbeat_age <= 45 else "offline"
 
     return {**_watchman_status, "status": heartbeat_status}
+
+
+def get_redis_client():
+    redis_url = os.getenv("REDIS_URL", "")
+    if not redis_url:
+        return None
+    return redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=2.0)
+
+
+@app.get("/runtime-logs", dependencies=[Depends(require_dashboard_key)])
+def get_runtime_logs(
+    site_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    client = get_redis_client()
+    if client is None:
+        raise HTTPException(status_code=503, detail="Runtime logs unavailable")
+    try:
+        fetch_count = limit * 4 if site_id else limit
+        raw_entries = client.xrevrange("security:requests", "+", "-", count=fetch_count)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Runtime logs unavailable: {type(exc).__name__}")
+
+    items = []
+    for entry_id, fields in raw_entries:
+        if site_id and fields.get("site_id") != site_id:
+            continue
+        items.append({
+            "id": entry_id,
+            "ts": float(fields["ts"]) if fields.get("ts") else None,
+            "site_id": fields.get("site_id"),
+            "ip": fields.get("ip"),
+            "method": fields.get("method"),
+            "path": fields.get("path"),
+            "query_length": int(fields["query_length"]) if fields.get("query_length") is not None else 0,
+            "status": int(fields["status"]) if fields.get("status") is not None else 0,
+            "duration_ms": float(fields["duration_ms"]) if fields.get("duration_ms") is not None else 0.0,
+            "bytes": int(fields["bytes"]) if fields.get("bytes") is not None else 0,
+            "ua": fields.get("user_agent", fields.get("ua", "")),
+        })
+        if len(items) >= limit:
+            break
+    return items
 
 
 @app.get("/stats", dependencies=[Depends(require_dashboard_key)])
