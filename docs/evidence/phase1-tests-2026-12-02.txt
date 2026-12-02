@@ -1,0 +1,97 @@
+﻿=== apps/build npm test ===
+
+> build-server@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: C-05: rediss:// URL enables TLS options
+ok 1 - C-05: rediss:// URL enables TLS options
+  ---
+  duration_ms: 2.6465
+  ...
+# Subtest: C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+ok 2 - C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+  ---
+  duration_ms: 1.1529
+  ...
+# Subtest: Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+ok 3 - Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+  ---
+  duration_ms: 9.3718
+  ...
+# Subtest: Phase 1: plain HTML repo without package.json or build script is detected as static
+ok 4 - Phase 1: plain HTML repo without package.json or build script is detected as static
+  ---
+  duration_ms: 2.0859
+  ...
+# Subtest: Phase 1: Next.js static export passes and SSR without export fails clearly
+ok 5 - Phase 1: Next.js static export passes and SSR without export fails clearly
+  ---
+  duration_ms: 17.7292
+  ...
+# Subtest: Phase 1: output directory detection order (override -> dist -> build -> out)
+ok 6 - Phase 1: output directory detection order (override -> dist -> build -> out)
+  ---
+  duration_ms: 3.6727
+  ...
+# Subtest: Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+ok 7 - Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+  ---
+  duration_ms: 232.453
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 810.3556
+
+=== apps/edge-proxy npm test ===
+
+> edge-proxy@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+ok 1 - D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+  ---
+  duration_ms: 6.437
+  ...
+# Subtest: D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+ok 2 - D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+  ---
+  duration_ms: 0.9908
+  ...
+# Subtest: D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+ok 3 - D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+  ---
+  duration_ms: 0.252
+  ...
+# [edge-proxy] Redis error (count=1): simulated redis failure
+# Subtest: D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+ok 4 - D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+  ---
+  duration_ms: 70.065
+  ...
+# Subtest: Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+ok 5 - Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+  ---
+  duration_ms: 15.1239
+  ...
+# Subtest: B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+ok 6 - B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+  ---
+  duration_ms: 30.847
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 592.9055

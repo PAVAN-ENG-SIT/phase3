@@ -27,8 +27,8 @@ if [[ "${1:-}" == "--write-aclfile" ]]; then
 user default on >${REDIS_ADMIN_PASSWORD} ~* &* +@all
 user nidams_proxy on >${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
 user nidams_watchman on >${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange
-user build on >${REDIS_BUILD_PASSWORD} &logs:* -@all +ping +publish
-user nidams_api on >${REDIS_API_PASSWORD} ~deployments:owners &logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +psubscribe
+user build on >${REDIS_BUILD_PASSWORD} ~logs:* -@all +ping +xadd +expire
+user nidams_api on >${REDIS_API_PASSWORD} ~deployments:owners ~logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +xrange +xread +xlen
 EOF
   echo "Wrote Redis aclfile to $OUT_FILE"
   exit 0
@@ -43,9 +43,9 @@ rcli ACL SETUSER nidams_proxy reset on ">${REDIS_PROXY_PASSWORD}" "~security:*" 
 rcli ACL SETUSER nidams_watchman reset on ">${REDIS_WATCHMAN_PASSWORD}" "~security:requests" "~security:incidents" "-@all" \
   +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange
 
-rcli ACL SETUSER build reset on ">${REDIS_BUILD_PASSWORD}" "&logs:*" "-@all" +ping +publish
+rcli ACL SETUSER build reset on ">${REDIS_BUILD_PASSWORD}" "~logs:*" "-@all" +ping +xadd +expire
 
-rcli ACL SETUSER nidams_api reset on ">${REDIS_API_PASSWORD}" "~deployments:owners" "&logs:*" "-@all" \
-  +ping +hget +hset +hexists +hsetnx +hdel +psubscribe
+rcli ACL SETUSER nidams_api reset on ">${REDIS_API_PASSWORD}" "~deployments:owners" "~logs:*" "-@all" \
+  +ping +hget +hset +hexists +hsetnx +hdel +xrange +xread +xlen
 
 echo "Redis ACL users configured (default password set; use --write-aclfile for restart persistence)."

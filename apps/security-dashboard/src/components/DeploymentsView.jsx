@@ -3,12 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { io } from "socket.io-client";
 import { AlertTriangle, ChevronRight, ExternalLink, LogOut, Rocket } from "lucide-react";
 
-const DETECTOR_API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 const PLATFORM_API = import.meta.env.VITE_PLATFORM_API_URL || "http://127.0.0.1:9000";
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://127.0.0.1:9002";
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-const DASHBOARD_KEY_STORAGE = "nidams_dashboard_key";
 
 const supabase =
   SUPABASE_URL && SUPABASE_ANON_KEY
@@ -68,34 +66,45 @@ export default function DeploymentsView() {
 
   useEffect(() => {
     if (!activeSlug || !session?.access_token) return;
+    const storageKey = `nidams_last_log_id_${activeSlug}`;
     const socket = io(SOCKET_URL, {
       auth: { token: session.access_token },
       transports: ["websocket", "polling"],
     });
     socketRef.current = socket;
 
-    socket.on("connect", () => {
-      socket.emit("subscribe", `logs:${activeSlug}`);
-    });
+    const sendSubscribe = () => {
+      const lastId = window.sessionStorage.getItem(storageKey) || "0-0";
+      socket.emit("subscribe", { slug: activeSlug, lastId });
+    };
+
+    socket.on("connect", sendSubscribe);
     socket.on("error", (msg) => {
       setDeployError(String(msg));
     });
     socket.on("message", (raw) => {
       let text = typeof raw === "string" ? raw : String(raw);
+      let entryId = null;
       try {
         const parsed = JSON.parse(text);
-        if (parsed && typeof parsed.log === "string") text = parsed.log;
+        if (parsed && typeof parsed.line === "string") text = parsed.line;
+        else if (parsed && typeof parsed.log === "string") text = parsed.log;
+        if (parsed && parsed.id) entryId = String(parsed.id);
       } catch {
         // plain string log line
       }
       const trimmed = text.trimEnd();
       if (!trimmed) return;
 
+      if (entryId) {
+        window.sessionStorage.setItem(storageKey, entryId);
+      }
+
       const level = classifyLogLine(trimmed);
-      setBuildLogs((prev) => [
-        ...prev,
-        { ts: new Date().toLocaleTimeString(), level, text: trimmed },
-      ]);
+      setBuildLogs((prev) => {
+        if (entryId && prev.some((e) => e.id === entryId)) return prev;
+        return [...prev, { id: entryId, ts: new Date().toLocaleTimeString(), level, text: trimmed }];
+      });
 
       if (trimmed.includes("Deployment Complete!")) {
         setDeployStatus("ready");
@@ -114,17 +123,15 @@ export default function DeploymentsView() {
   useEffect(() => {
     let active = true;
     async function pollRuntime() {
-      const dashKey = window.sessionStorage.getItem(DASHBOARD_KEY_STORAGE) || "";
-      if (!dashKey) {
-        if (active) setRuntimeUnavailable("Runtime logs unavailable (enter Dashboard API Key in Overview).");
+      if (!activeSlug || !session?.access_token) {
+        if (active) setRuntimeUnavailable("Runtime logs unavailable");
         return;
       }
       try {
-        const qs = new URLSearchParams({ limit: "50" });
-        if (activeSlug) qs.set("site_id", activeSlug);
-        const resp = await fetch(`${DETECTOR_API}/runtime-logs?${qs.toString()}`, {
-          headers: { "X-Dashboard-Key": dashKey },
-        });
+        const resp = await fetch(
+          `${PLATFORM_API}/projects/${encodeURIComponent(activeSlug)}/runtime-logs?limit=50`,
+          { headers: { Authorization: `Bearer ${session.access_token}` } }
+        );
         if (!resp.ok) {
           throw new Error(`HTTP ${resp.status}`);
         }
@@ -147,7 +154,7 @@ export default function DeploymentsView() {
       active = false;
       clearInterval(timer);
     };
-  }, [activeSlug]);
+  }, [activeSlug, session?.access_token]);
 
   const statusLabel = useMemo(() => {
     if (!deployStatus) return "";
@@ -321,7 +328,7 @@ export default function DeploymentsView() {
           <div className="panel-heading">
             <div>
               <h3>Build logs</h3>
-              <p>Logs are live only and do not replay after a reconnect.</p>
+              <p>Logs are live. Replay after reconnect is supported.</p>
             </div>
             <span className="panel-tag">{buildLogs.length} LINES</span>
           </div>

@@ -10,6 +10,16 @@ const ALLOWED_GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org'])
 const TRAVERSAL_RE = /(\.\.|%2e)/i
 const SCRIPT_ALLOWLIST = new Set(['esbuild'])
 
+const PLAIN_STATIC_EXTS = new Set([
+  '.html', '.css', '.js', '.mjs', '.json', '.png', '.jpg',
+  '.svg', '.ico', '.webp', '.woff', '.woff2', '.txt', '.xml', '.webmanifest',
+])
+const PLAIN_STATIC_EXCLUDED_FILES = new Set([
+  'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock',
+])
+const PLAIN_STATIC_SECRET_EXTS = new Set(['.pem', '.key', '.crt', '.p12'])
+const LOG_RETENTION_SECONDS = 7 * 24 * 60 * 60 // 7 days
+
 function validateBuildGitUrl(raw) {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 200) return false
   if (TRAVERSAL_RE.test(raw)) return false
@@ -170,17 +180,70 @@ function runStepWithTimeout(stepName, cmd, args, cwd, timeoutSec, onLog) {
   })
 }
 
-function collectFiles(rootDir) {
+function isAllowedPlainStaticFile(relUnix) {
+  const segments = relUnix.split('/')
+  if (segments.some((s) => s.startsWith('.') || s === 'node_modules')) return false
+  const base = segments[segments.length - 1].toLowerCase()
+  if (PLAIN_STATIC_EXCLUDED_FILES.has(base)) return false
+  if (base.includes('.env')) return false
+  const ext = path.posix.extname(base)
+  if (PLAIN_STATIC_SECRET_EXTS.has(ext)) return false
+  return PLAIN_STATIC_EXTS.has(ext)
+}
+
+function collectFiles(rootDir, options = {}) {
+  const plainStatic = Boolean(options.plainStatic)
   const entries = fs.readdirSync(rootDir, { recursive: true })
   const files = []
   for (const rel of entries) {
-    const relStr = String(rel)
-    if (relStr === '.git' || relStr.startsWith(`.git${path.sep}`)) continue
-    const full = path.join(rootDir, relStr)
+    const relUnix = String(rel).replace(/\\/g, '/')
+    if (relUnix === '.git' || relUnix.startsWith('.git/')) continue
+    const full = path.join(rootDir, relUnix)
     if (fs.lstatSync(full).isDirectory()) continue
-    files.push({ rel: relStr.replace(/\\/g, '/'), full })
+    if (plainStatic && !isAllowedPlainStaticFile(relUnix)) continue
+    files.push({ rel: relUnix, full })
   }
   return files
+}
+
+function isStatusLine(line) {
+  return line.includes('Deployment Complete!') || line.startsWith('Deployment failed')
+}
+
+function createStreamLogger(redis, slug, options = {}) {
+  const streamKey = `logs:${slug}`
+  const maxRetries = options.maxRetries ?? 3
+  const baseDelayMs = options.baseDelayMs ?? 100
+  const sleep = options.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)))
+
+  async function writeLine(line, stage = 'log') {
+    const ts = String(Date.now())
+    let lastErr
+    for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+      try {
+        return await redis.xadd(streamKey, 'MAXLEN', '~', '5000', '*', 'line', line, 'stage', stage, 'ts', ts)
+      } catch (err) {
+        lastErr = err
+        if (attempt < maxRetries) {
+          await sleep(baseDelayMs * (2 ** (attempt - 1)))
+        }
+      }
+    }
+    process.stderr.write(`[build-log-fallback] ${stage}: ${line} (err=${lastErr?.message || lastErr})\n`)
+    if (isStatusLine(line)) {
+      throw new Error(`Failed to write status line to Redis stream: ${lastErr?.message || lastErr}`)
+    }
+    return null
+  }
+
+  async function writeChunk(chunk, stage = 'log') {
+    const lines = String(chunk).split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean)
+    for (const line of lines) {
+      await writeLine(line, stage)
+    }
+  }
+
+  return { writeLine, writeChunk, streamKey }
 }
 
 async function init() {
@@ -196,12 +259,11 @@ async function init() {
   publisher.on('error', (err) => console.error('[build] Redis error:', err?.message || err))
 
   const s3Client = new S3Client({ region: cfg.awsRegion })
-  const publishLog = (log) =>
-    publisher.publish(`logs:${cfg.projectId}`, JSON.stringify({ log })).catch(() => {})
+  const logger = createStreamLogger(publisher, cfg.projectId)
 
   const outDirPath = path.join(__dirname, 'output')
   try {
-    await publishLog('Cloning repository')
+    await logger.writeLine('Cloning repository', 'Cloning repository')
     try {
       execFileSync(
         'git',
@@ -213,33 +275,56 @@ async function init() {
     }
 
     let publishDir
+    let plainStatic = false
     if (isPlainStaticRepo(outDirPath)) {
-      await publishLog('Detected plain static repository (root index.html)')
+      plainStatic = true
+      await logger.writeLine('Detected plain static repository (root index.html)', 'log')
       publishDir = outDirPath
     } else {
       checkNextJsExport(outDirPath)
       const pm = detectPackageManager(outDirPath)
-      if (pm.warning) await publishLog(pm.warning)
+      if (pm.warning) await logger.writeLine(pm.warning, 'log')
 
       const { skipped, allowed } = inspectLifecycleScripts(outDirPath)
-      for (const s of skipped) await publishLog(`Skipped lifecycle script: ${s} (--ignore-scripts)`)
+      for (const s of skipped) await logger.writeLine(`Skipped lifecycle script: ${s} (--ignore-scripts)`, 'log')
 
-      await publishLog('Installing dependencies')
-      await runStepWithTimeout('Installing dependencies', pm.installCmd[0], pm.installCmd[1], outDirPath, cfg.installTimeoutSec, (t) => publishLog(t))
+      await logger.writeLine('Installing dependencies', 'Installing dependencies')
+      await runStepWithTimeout(
+        'Installing dependencies',
+        pm.installCmd[0],
+        pm.installCmd[1],
+        outDirPath,
+        cfg.installTimeoutSec,
+        (t) => { logger.writeChunk(t, 'Installing dependencies').catch(() => {}) }
+      )
 
       for (const pkgName of allowed) {
-        await publishLog(`Running allowlisted build script for ${pkgName}`)
-        await runStepWithTimeout(`Allowlisted rebuild (${pkgName})`, 'npm', ['rebuild', pkgName], outDirPath, 120, (t) => publishLog(t))
+        await logger.writeLine(`Running allowlisted build script for ${pkgName}`, 'Installing dependencies')
+        await runStepWithTimeout(
+          `Allowlisted rebuild (${pkgName})`,
+          'npm',
+          ['rebuild', pkgName],
+          outDirPath,
+          120,
+          (t) => { logger.writeChunk(t, 'Installing dependencies').catch(() => {}) }
+        )
       }
 
-      await publishLog('Building')
-      await runStepWithTimeout('Building', pm.buildCmd[0], pm.buildCmd[1], outDirPath, cfg.buildStepTimeoutSec, (t) => publishLog(t))
+      await logger.writeLine('Building', 'Building')
+      await runStepWithTimeout(
+        'Building',
+        pm.buildCmd[0],
+        pm.buildCmd[1],
+        outDirPath,
+        cfg.buildStepTimeoutSec,
+        (t) => { logger.writeChunk(t, 'Building').catch(() => {}) }
+      )
 
       publishDir = detectOutputDir(outDirPath, cfg.outputDirOverride)
     }
 
-    await publishLog('Uploading')
-    const files = collectFiles(publishDir)
+    await logger.writeLine('Uploading', 'Uploading')
+    const files = collectFiles(publishDir, { plainStatic })
     for (const file of files) {
       const command = new PutObjectCommand({
         Bucket: cfg.s3Bucket,
@@ -248,14 +333,21 @@ async function init() {
         ContentType: mime.lookup(file.full) || 'application/octet-stream',
       })
       await s3Client.send(command)
-      await publishLog(`uploaded ${file.rel}`)
+      await logger.writeLine(`uploaded ${file.rel}`, 'Uploading')
     }
-    await publishLog('Deployment Complete!')
-    await publisher.quit()
+    await logger.writeLine('Deployment Complete!', 'Uploading')
   } catch (err) {
-    await publishLog(`Deployment failed: ${err?.message || 'unknown error'}`)
+    try {
+      await logger.writeLine(`Deployment failed: ${err?.message || 'unknown error'}`, 'log')
+    } catch {
+      process.exitCode = 1
+    }
+    process.exitCode = 1
+  } finally {
+    try {
+      await publisher.expire(logger.streamKey, LOG_RETENTION_SECONDS)
+    } catch {}
     await publisher.quit()
-    process.exit(1)
   }
 }
 
@@ -274,4 +366,6 @@ module.exports = {
   inspectLifecycleScripts,
   runStepWithTimeout,
   collectFiles,
+  isAllowedPlainStaticFile,
+  createStreamLogger,
 }

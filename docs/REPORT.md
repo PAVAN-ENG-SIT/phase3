@@ -75,3 +75,26 @@
 - **`apps/edge-proxy` (`npm test` -> `node --test`):** **6 passed, 0 failed** (includes clean URLs `/about` -> `/about.html` and `/docs` -> `/docs/index.html` -> `200`, missing -> `404`).
 - **Docs:** Added [docs/BUILD_SECURITY.md](BUILD_SECURITY.md).
 - **Live AWS ECS/S3 Demo Repo Deploys (plain HTML, Vite React, Vite Vue, Next.js static export, invalid repo):** **NOT RUN** — requires Docker Desktop, ECR push, AWS ECS Fargate, and S3 bucket.
+
+---
+
+## Phase 2 Verification (`feat/p2-live-logs`)
+
+| Check / Suite | Command | Output Summary | Pass / Fail |
+|---|---|---|---|
+| `apps/build` | `npm test` (`node --test`) | Plain-static `.env`/`package.json` exclusion + fake-Redis stream order, 3-retry, & status-line failure | **9 passed, 0 failed** |
+| `apps/api` | `npm test` (`node --test`) | `XRANGE`->`XREAD` backlog-then-live, `lastId` reconnect (no dupes/gaps), `stream_id` dedupe, `/projects/:slug/runtime-logs` 401/403/200 | **11 passed, 0 failed** |
+| `apps/edge-proxy` | `npm test` (`node --test`) | Clean URLs & `security:requests` emission | **6 passed, 0 failed** |
+| `apps/security-dashboard` | `npm run build` | `vite build` (`dist/index.html` + assets, `lastId` reconnect + `/projects/:slug/runtime-logs`) | **Passed** |
+| `services/watchman` | `pytest tests -v` | All ML fallback, circuit breaker, heartbeat, and stream tests | **15 passed, 0 failed** |
+| `services/detector-api` | `pytest tests/test_runtime_logs.py -v` | `GET /runtime-logs` 401, 503, 200 mapped & filtered | **3 passed, 0 failed** |
+| `docker-compose config` | `docker-compose config --quiet` | Validated with placeholder env vars | **Passed (exit 0)** |
+| `infra/redis/acl-check.sh` | `bash infra/redis/acl-check.sh` | 15 ACL checks (incl. `build` `XADD`/`XREAD`/`GET` & `nidams_api` `XRANGE`/`XREAD`/`XADD`) | **NOT RUN** (`redis-cli` / WSL `bash` / Docker Desktop unavailable on host) |
+| `scripts/test-stream-reconnect.js` | `node scripts/test-stream-reconnect.js` | 200-line Redis Stream reconnect integration test | **NOT RUN** (requires running Redis server) |
+| Live E2E (`A1`–`A5`) | — | Live browser + Redis stop/restart + proxy runtime panel | **NOT RUN** (requires Docker Desktop, Supabase migration `002_deployment_logs_stream_id.sql`, and Cloud Redis) |
+
+### Phase 2 Notes & Known Limitations
+- **Phase 1 evidence:** Saved to `docs/evidence/phase1-tests-2026-12-02.txt`.
+- **Cloud Redis ACLs:** Hosted cloud Redis providers may not support per-user ACLs (`build` / `nidams_api`); if unsupported, build log isolation is not enforced by Redis.
+- **Runtime logs ownership:** Until Phase 3 registers sites with `owner_id` in `detector-api`, `apps/api` (`GET /projects/:slug/runtime-logs`) is the sole ownership check for runtime logs.
+- **SQL Migration:** `db/migrations/002_deployment_logs_stream_id.sql` created (not executed; user to run in Supabase SQL Editor).

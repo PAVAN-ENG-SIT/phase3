@@ -111,3 +111,51 @@ test('Phase 1: lifecycle scripts allowlist & per-step timeout reporting', async 
     /Building timed out after 0\.2s/
   )
 })
+
+test('Phase 1 defect fix: plain static repo excludes .env, .npmrc, *.pem, package.json, node_modules', () => {
+  const { collectFiles } = require('../script')
+  const dir = makeTempDir()
+  fs.writeFileSync(path.join(dir, 'index.html'), '<h1>Home</h1>')
+  fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(1)')
+  fs.writeFileSync(path.join(dir, '.env'), 'SECRET=123')
+  fs.writeFileSync(path.join(dir, '.npmrc'), '//registry/:_authToken=secret')
+  fs.writeFileSync(path.join(dir, 'private.pem'), 'KEY')
+  fs.writeFileSync(path.join(dir, 'package.json'), '{}')
+  fs.mkdirSync(path.join(dir, 'node_modules'))
+  fs.writeFileSync(path.join(dir, 'node_modules', 'x.js'), 'x')
+
+  const published = collectFiles(dir, { plainStatic: true }).map((f) => f.rel).sort()
+  assert.deepEqual(published, ['app.js', 'index.html'])
+})
+
+test('Phase 2: stream logger writes lines in order, retries 3 times, and fails on status line failure', async () => {
+  const { createStreamLogger } = require('../script')
+  const entries = []
+  let failCount = 2
+  const fakeRedis = {
+    async xadd(key, maxlen, tilde, count, id, ...kv) {
+      if (failCount > 0) {
+        failCount -= 1
+        throw new Error('transient redis error')
+      }
+      entries.push({ key, kv })
+      return `${entries.length}-0`
+    },
+  }
+
+  const logger = createStreamLogger(fakeRedis, 'demo-slug', { maxRetries: 3, baseDelayMs: 1 })
+  await logger.writeChunk('line 1\nline 2\n', 'Building')
+  assert.equal(entries.length, 2)
+  assert.equal(entries[0].key, 'logs:demo-slug')
+  assert.equal(entries[0].kv[1], 'line 1')
+  assert.equal(entries[1].kv[1], 'line 2')
+
+  const alwaysFailRedis = {
+    async xadd() { throw new Error('redis down') },
+  }
+  const failLogger = createStreamLogger(alwaysFailRedis, 'demo-slug', { maxRetries: 3, baseDelayMs: 1 })
+  // Non-status line logs to stderr and does not throw
+  await failLogger.writeLine('regular log line', 'Building')
+  // Status line throws
+  await assert.rejects(() => failLogger.writeLine('Deployment Complete!', 'Uploading'), /Failed to write status line/)
+})

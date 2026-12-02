@@ -50,10 +50,25 @@ function statusFromLog(log) {
   return null
 }
 
+function parseStreamFields(arr) {
+  if (!Array.isArray(arr)) return { line: String(arr || ''), stage: 'log', ts: '' }
+  const obj = {}
+  for (let i = 0; i < arr.length; i += 2) {
+    obj[arr[i]] = arr[i + 1]
+  }
+  return {
+    line: obj.line ?? obj.log ?? '',
+    stage: obj.stage ?? 'log',
+    ts: obj.ts ?? '',
+  }
+}
+
 function createApiApp(options = {}) {
   const env = options.env || process.env
   const webOrigin = env.WEB_ORIGIN || 'http://localhost:3000'
   const previewTemplate = env.PREVIEW_URL_TEMPLATE || 'http://{slug}.localhost:8080'
+  const detectorApiUrl = (env.DETECTOR_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+  const fetchImpl = options.fetchImpl || fetch
 
   const supabase = options.supabase || createClient(
     env.SUPABASE_URL,
@@ -62,13 +77,10 @@ function createApiApp(options = {}) {
   )
 
   const redis = options.redis || new Redis(env.CLOUD_REDIS_URL)
-  const subscriber = options.subscriber || new Redis(env.CLOUD_REDIS_URL)
+  const makeReader = options.makeReader || (() => new Redis(env.CLOUD_REDIS_URL))
 
   if (typeof redis.on === 'function') {
     redis.on('error', (err) => console.error('[api] Redis error:', err?.message || err))
-  }
-  if (typeof subscriber.on === 'function') {
-    subscriber.on('error', (err) => console.error('[api] Redis subscriber error:', err?.message || err))
   }
 
   const ecsClient = options.ecsClient || new ECSClient({ region: env.AWS_REGION })
@@ -84,17 +96,14 @@ function createApiApp(options = {}) {
     }
   }
 
-  async function saveLog(channel, message) {
-    const slug = channel.slice('logs:'.length)
-    let log = message
-    try {
-      log = JSON.parse(message).log ?? message
-    } catch {}
-    const logText = String(log)
-
+  async function saveStreamEntry(slug, streamId, fields) {
+    const logText = String(fields.line ?? '')
     const { error } = await supabase
       .from('deployment_logs')
-      .insert({ slug, log: logText })
+      .upsert(
+        { slug, log: logText, stream_id: streamId },
+        { onConflict: 'stream_id', ignoreDuplicates: true }
+      )
 
     if (error) {
       console.error('[api] Failed to save build log:', error.message)
@@ -126,18 +135,32 @@ function createApiApp(options = {}) {
   })
 
   io.on('connection', (socket) => {
-    socket.on('subscribe', async (channel) => {
-      if (typeof channel !== 'string' || !channel.startsWith('logs:')) {
+    let active = true
+    let reader = null
+
+    socket.on('disconnect', () => {
+      active = false
+      if (reader && typeof reader.disconnect === 'function') {
+        reader.disconnect()
+      }
+    })
+
+    socket.on('subscribe', async (payload) => {
+      let slug
+      let lastId = '0-0'
+      if (typeof payload === 'string' && payload.startsWith('logs:')) {
+        slug = payload.slice('logs:'.length)
+      } else if (payload && typeof payload === 'object') {
+        slug = String(payload.slug || '')
+        lastId = String(payload.lastId || '0-0')
+      }
+
+      if (!slug || !SLUG_RE.test(slug)) {
         socket.emit('error', 'Invalid channel')
         return
       }
-      const slug = channel.slice('logs:'.length)
-      if (!SLUG_RE.test(slug)) {
-        socket.emit('error', 'Invalid channel')
-        return
-      }
+
       try {
-        // Source of truth: Supabase deployments table; Redis is a cache.
         const { data: deployment, error } = await supabase
           .from('deployments')
           .select('user_id')
@@ -148,14 +171,52 @@ function createApiApp(options = {}) {
           socket.emit('error', 'Forbidden channel')
           return
         }
-        try {
-          await redis.hset('deployments:owners', slug, deployment.user_id)
-        } catch {}
-        await socket.join(channel)
-        socket.emit('message', JSON.stringify({ log: `Joined ${channel}` }))
+
+        const streamKey = `logs:${slug}`
+        let cursor = lastId
+
+        // 1. Backlog via XRANGE in batches of 500
+        while (active && socket.connected) {
+          const startId = cursor === '0-0' ? '-' : `(${cursor}`
+          const batch = await redis.xrange(streamKey, startId, '+', 'COUNT', 500)
+          if (!batch || batch.length === 0) break
+          for (const [entryId, rawFields] of batch) {
+            const fields = parseStreamFields(rawFields)
+            cursor = entryId
+            socket.emit('message', JSON.stringify({ id: entryId, ...fields, log: fields.line }))
+            await saveStreamEntry(slug, entryId, fields)
+          }
+          if (batch.length < 500) break
+        }
+
+        // 2. Live tail via dedicated XREAD connection
+        reader = makeReader()
+        if (typeof reader.on === 'function') {
+          reader.on('error', (err) => console.error('[api] Redis reader error:', err?.message || err))
+        }
+        while (active && socket.connected) {
+          const resp = await reader.xread('COUNT', 100, 'BLOCK', 5000, 'STREAMS', streamKey, cursor)
+          if (!active || !socket.connected) break
+          if (!resp) continue
+          for (const [, entries] of resp) {
+            for (const [entryId, rawFields] of entries) {
+              const fields = parseStreamFields(rawFields)
+              cursor = entryId
+              socket.emit('message', JSON.stringify({ id: entryId, ...fields, log: fields.line }))
+              await saveStreamEntry(slug, entryId, fields)
+            }
+          }
+        }
       } catch (err) {
-        console.error('[api] Socket subscribe error:', err?.message || err)
-        socket.emit('error', 'Subscription failed')
+        if (active) {
+          console.error('[api] Socket subscribe error:', err?.message || err)
+          socket.emit('error', 'Subscription failed')
+        }
+      } finally {
+        if (reader && typeof reader.disconnect === 'function') {
+          reader.disconnect()
+          reader = null
+        }
       }
     })
   })
@@ -173,6 +234,53 @@ function createApiApp(options = {}) {
 
   app.get('/health', (req, res) => {
     res.status(200).json({ status: 'ok' })
+  })
+
+  app.get('/projects/:slug/runtime-logs', async (req, res) => {
+    const authHeader = req.headers.authorization || ''
+    const provided = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    const user = await verifySupabaseToken(provided)
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+
+    const { slug } = req.params
+    if (!SLUG_RE.test(slug)) {
+      return res.status(400).json({ error: 'Invalid slug' })
+    }
+
+    const { data: deployment, error } = await supabase
+      .from('deployments')
+      .select('user_id')
+      .eq('slug', slug)
+      .maybeSingle()
+
+    if (error) {
+      return res.status(502).json({ error: 'Database unavailable' })
+    }
+    if (!deployment || deployment.user_id !== user.id) {
+      return res.status(403).json({ error: 'Forbidden' })
+    }
+
+    const dashKey = env.DASHBOARD_API_KEY || ''
+    if (!dashKey) {
+      return res.status(503).json({ error: 'Runtime logs unavailable' })
+    }
+
+    const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 200)
+    try {
+      const upstream = await fetchImpl(
+        `${detectorApiUrl}/runtime-logs?site_id=${encodeURIComponent(slug)}&limit=${limit}`,
+        { headers: { 'X-Dashboard-Key': dashKey } }
+      )
+      if (!upstream.ok) {
+        return res.status(502).json({ error: 'Runtime logs unavailable' })
+      }
+      const rows = await upstream.json()
+      return res.status(200).json(rows)
+    } catch {
+      return res.status(502).json({ error: 'Runtime logs unavailable' })
+    }
   })
 
   app.post('/project', async (req, res) => {
@@ -207,7 +315,6 @@ function createApiApp(options = {}) {
       projectSlug = generateSlug()
     }
 
-    // Source of truth: Supabase deployments table
     const { data: existing, error: lookupErr } = await supabase
       .from('deployments')
       .select('id, user_id, status')
@@ -220,7 +327,6 @@ function createApiApp(options = {}) {
     }
 
     if (existing) {
-      // Allow web server action's pre-inserted queued row for the same user, else 409
       if (existing.user_id !== user.id || existing.status !== 'queued') {
         return res.status(409).json({ error: 'Slug already exists' })
       }
@@ -237,7 +343,6 @@ function createApiApp(options = {}) {
       }
     }
 
-    // Cache slug -> user_id in Redis (best effort)
     try {
       await redis.hset('deployments:owners', projectSlug, user.id)
     } catch (err) {
@@ -289,34 +394,14 @@ function createApiApp(options = {}) {
     })
   })
 
-  function initRedisSubscribe() {
-    subscriber.psubscribe('logs:*', (err) => {
-      if (err) {
-        console.error('[api] psubscribe error:', err?.message || err)
-      }
-    })
-    subscriber.on('pmessage', (pattern, channel, message) => {
-      try {
-        JSON.parse(message)
-        io.to(channel).emit('message', message)
-        saveLog(channel, message).catch((err) => {
-          console.error('[api] Failed to persist log:', err?.message || err)
-        })
-      } catch (err) {
-        console.error('[api] Malformed log message:', err?.message || err)
-      }
-    })
-  }
-
-  return { app, io, initRedisSubscribe, redis, subscriber, saveLog }
+  return { app, io, redis, saveStreamEntry }
 }
 
 if (require.main === module) {
   validateEnv()
   const port = Number(process.env.PORT || 9000)
   const socketPort = Number(process.env.SOCKET_PORT || 9002)
-  const { app, io, initRedisSubscribe } = createApiApp()
-  initRedisSubscribe()
+  const { app, io } = createApiApp()
   io.listen(socketPort)
   console.log(`Socket Server ${socketPort}`)
   app.listen(port, () => console.log(`API Server Running..${port}`))
@@ -327,5 +412,6 @@ module.exports = {
   validateEnv,
   validateGitUrl,
   statusFromLog,
+  parseStreamFields,
   SLUG_RE,
 }

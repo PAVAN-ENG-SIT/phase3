@@ -6,6 +6,7 @@ REDIS_PORT="${REDIS_PORT:-6379}"
 REDIS_PROXY_PASSWORD="${REDIS_PROXY_PASSWORD:?REDIS_PROXY_PASSWORD must be set}"
 REDIS_WATCHMAN_PASSWORD="${REDIS_WATCHMAN_PASSWORD:?REDIS_WATCHMAN_PASSWORD must be set}"
 REDIS_BUILD_PASSWORD="${REDIS_BUILD_PASSWORD:?REDIS_BUILD_PASSWORD must be set}"
+REDIS_API_PASSWORD="${REDIS_API_PASSWORD:?REDIS_API_PASSWORD must be set}"
 
 CHECKS=0
 
@@ -51,8 +52,14 @@ assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman SET denied
 assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman XADD denied" XADD security:requests "*" ts "0"
 assert_denied  "nidams_watchman" "$REDIS_WATCHMAN_PASSWORD" "watchman PUBLISH denied" PUBLISH logs:test "forbidden"
 
-# build (2 checks)
-assert_allowed "build" "$REDIS_BUILD_PASSWORD" "build PUBLISH logs:x" PUBLISH logs:x "acl-check"
+# build (3 checks)
+assert_allowed "build" "$REDIS_BUILD_PASSWORD" "build XADD logs:x" XADD logs:x "*" line "acl-check" stage "log" ts "0"
+assert_denied  "build" "$REDIS_BUILD_PASSWORD" "build XREAD denied" XREAD STREAMS logs:x 0
 assert_denied  "build" "$REDIS_BUILD_PASSWORD" "build GET denied" GET logs:x
+
+# nidams_api (3 checks)
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XRANGE logs:x" XRANGE logs:x - + COUNT 1
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XREAD logs:x" XREAD COUNT 1 STREAMS logs:x 0
+assert_denied  "nidams_api" "$REDIS_API_PASSWORD" "api XADD logs:x denied" XADD logs:x "*" line "forbidden"
 
 echo "All $CHECKS Redis ACL checks passed."
