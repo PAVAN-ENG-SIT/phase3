@@ -1,0 +1,294 @@
+﻿=== 1. apps/build npm test ===
+
+> build-server@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: C-05: rediss:// URL enables TLS options
+ok 1 - C-05: rediss:// URL enables TLS options
+  ---
+  duration_ms: 4.4555
+  ...
+# Subtest: C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+ok 2 - C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+  ---
+  duration_ms: 0.6298
+  ...
+# Subtest: Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+ok 3 - Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+  ---
+  duration_ms: 7.2361
+  ...
+# Subtest: Phase 1: plain HTML repo without package.json or build script is detected as static
+ok 4 - Phase 1: plain HTML repo without package.json or build script is detected as static
+  ---
+  duration_ms: 1.5075
+  ...
+# Subtest: Phase 1: Next.js static export passes and SSR without export fails clearly
+ok 5 - Phase 1: Next.js static export passes and SSR without export fails clearly
+  ---
+  duration_ms: 9.0649
+  ...
+# Subtest: Phase 1: output directory detection order (override -> dist -> build -> out)
+ok 6 - Phase 1: output directory detection order (override -> dist -> build -> out)
+  ---
+  duration_ms: 3.3031
+  ...
+# Subtest: Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+ok 7 - Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+  ---
+  duration_ms: 243.2536
+  ...
+# Subtest: Phase 1 defect fix: plain static repo excludes .env, .npmrc, *.pem, package.json, node_modules
+ok 8 - Phase 1 defect fix: plain static repo excludes .env, .npmrc, *.pem, package.json, node_modules
+  ---
+  duration_ms: 22.3705
+  ...
+# [build-log-fallback] Building: regular log line (err=redis down)
+# [build-log-fallback] Uploading: Deployment Complete! (err=redis down)
+# Subtest: Phase 2: stream logger writes lines in order, retries 3 times, and fails on status line failure
+ok 9 - Phase 2: stream logger writes lines in order, retries 3 times, and fails on status line failure
+  ---
+  duration_ms: 70.7785
+  ...
+# Subtest: Step 0.3: serial write queue preserves exact order across 3 interleaved chunks
+ok 10 - Step 0.3: serial write queue preserves exact order across 3 interleaved chunks
+  ---
+  duration_ms: 109.7043
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3597.5363
+=== 2. apps/api npm test ===
+
+> api-server@1.0.0 test
+> node --test
+
+TAP version 13
+# ⚠️  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715
+# Subtest: A-9/B-1: POST /project returns 401 without token
+ok 1 - A-9/B-1: POST /project returns 401 without token
+  ---
+  duration_ms: 127.1407
+  ...
+# Subtest: A-9/B-1: POST /project returns 401 with invalid token
+ok 2 - A-9/B-1: POST /project returns 401 with invalid token
+  ---
+  duration_ms: 17.5183
+  ...
+# Subtest: B-1: POST /project returns 400 for bad gitURL
+ok 3 - B-1: POST /project returns 400 for bad gitURL
+  ---
+  duration_ms: 12.0545
+  ...
+# Subtest: B-1: POST /project returns 400 for bad slug
+ok 4 - B-1: POST /project returns 400 for bad slug
+  ---
+  duration_ms: 10.4905
+  ...
+# Subtest: B-1: POST /project returns 200 on success and registers site
+ok 5 - B-1: POST /project returns 200 on success and registers site
+  ---
+  duration_ms: 14.0465
+  ...
+# [api] Detector registration failed: detector down
+# Subtest: Step 2.3: POST /project returns 503 on detector outage and creates no ECS task
+ok 6 - Step 2.3: POST /project returns 503 on detector outage and creates no ECS task
+  ---
+  duration_ms: 10.9065
+  ...
+# Subtest: B-1: POST /project returns 409 for duplicate slug
+ok 7 - B-1: POST /project returns 409 for duplicate slug
+  ---
+  duration_ms: 16.4005
+  ...
+# [api] ECS RunTask failed: ECS secret failure
+# Subtest: A-9/B-1: POST /project returns 502, sets failed, and deletes site when RunTask fails
+ok 8 - A-9/B-1: POST /project returns 502, sets failed, and deletes site when RunTask fails
+  ---
+  duration_ms: 17.917
+  ...
+# Subtest: A-9/B-1: socket subscribe refused for another user slug
+ok 9 - A-9/B-1: socket subscribe refused for another user slug
+  ---
+  duration_ms: 43.7814
+  ...
+# Subtest: Step 0.1/0.2: background log consumer persists logs and updates status with no socket connected
+ok 10 - Step 0.1/0.2: background log consumer persists logs and updates status with no socket connected
+  ---
+  duration_ms: 5.6814
+  ...
+# Subtest: Phase 2: socket backlog-then-live and reconnect with lastId avoids duplicates/gaps
+ok 11 - Phase 2: socket backlog-then-live and reconnect with lastId avoids duplicates/gaps
+  ---
+  duration_ms: 24.8351
+  ...
+# Subtest: Phase 2: GET /projects/:slug/runtime-logs enforces 401, 403 non-owner, and 200 owner
+ok 12 - Phase 2: GET /projects/:slug/runtime-logs enforces 401, 403 non-owner, and 200 owner
+  ---
+  duration_ms: 19.383
+  ...
+# Subtest: Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 owner
+ok 13 - Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 owner
+  ---
+  duration_ms: 19.0794
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5914.0592
+=== 3. apps/edge-proxy npm test ===
+
+> edge-proxy@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+ok 1 - D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+  ---
+  duration_ms: 6.6599
+  ...
+# Subtest: D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+ok 2 - D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+  ---
+  duration_ms: 1.0378
+  ...
+# Subtest: D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+ok 3 - D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+  ---
+  duration_ms: 0.2582
+  ...
+# [edge-proxy] Redis error (count=1): simulated redis failure
+# Subtest: D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+ok 4 - D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+  ---
+  duration_ms: 57.6536
+  ...
+# Subtest: Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+ok 5 - Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+  ---
+  duration_ms: 13.6701
+  ...
+# Subtest: B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+ok 6 - B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+  ---
+  duration_ms: 27.4559
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1971.4154
+=== 4. services/watchman pytest ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\watchman\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone
+collecting ... collected 17 items
+
+phase_3/services/watchman/tests/test_watchman.py::test_map_proxy_event PASSED [  5%]
+phase_3/services/watchman/tests/test_watchman.py::test_rule_alert_from_fixed_batch PASSED [ 11%]
+phase_3/services/watchman/tests/test_watchman.py::test_ml_score_in_zero_one_range PASSED [ 17%]
+phase_3/services/watchman/tests/test_watchman.py::test_malformed_event_counted_and_acked PASSED [ 23%]
+phase_3/services/watchman/tests/test_watchman.py::test_409_counted_as_success_and_acked PASSED [ 29%]
+phase_3/services/watchman/tests/test_watchman.py::test_5xx_keeps_events_pending PASSED [ 35%]
+phase_3/services/watchman/tests/test_watchman.py::test_422_dropped_and_acked PASSED [ 41%]
+phase_3/services/watchman/tests/test_watchman.py::test_timeout_keeps_events_pending PASSED [ 47%]
+phase_3/services/watchman/tests/test_watchman.py::test_restart_replays_pending_events FAILED [ 52%]
+phase_3/services/watchman/tests/test_watchman.py::test_unknown_site_quarantined_and_acked PASSED [ 58%]
+phase_3/services/watchman/tests/test_watchman.py::test_dynamic_site_monitored_without_restart PASSED [ 64%]
+phase_3/services/watchman/tests/test_watchman.py::test_missing_model_fallback_produces_rules_alerts PASSED [ 70%]
+phase_3/services/watchman/tests/test_watchman.py::test_corrupt_model_does_not_crash PASSED [ 76%]
+phase_3/services/watchman/tests/test_watchman.py::test_rule_alert_not_removed_when_ml_finds_nothing PASSED [ 82%]
+phase_3/services/watchman/tests/test_watchman.py::test_ml_circuit_breaker_opens_after_5_errors_and_retries PASSED [ 88%]
+phase_3/services/watchman/tests/test_watchman.py::test_circuit_breaker_retries_after_5_minutes PASSED [ 94%]
+phase_3/services/watchman/tests/test_watchman.py::test_heartbeat_sent_every_15_seconds PASSED [100%]
+
+================================== FAILURES ===================================
+_____________________ test_restart_replays_pending_events _____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000012587D5E190>
+trained_bundle = {'features': ['n_requests', 'req_rate', 'unique_paths', 'path_repeat', 'ratio_4xx', 'ratio_404', ...], 'hi': np.float6...4866539389836), 'lo': np.float64(0.3798104263402038), 'model': IsolationForest(n_estimators=300, random_state=42), ...}
+
+    def test_restart_replays_pending_events(monkeypatch, trained_bundle):
+        pending_entries = [(f"pend-{i}", make_proxy_event(path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
+        fake_redis = MagicMock()
+        calls = []
+    
+        def fake_xreadgroup(group, consumer, streams, count=200, block=2000):
+            calls.append(streams)
+            if streams.get("security:requests") == "0" and len(calls) == 1:
+                return [("security:requests", pending_entries)]
+            if streams.get("security:requests") == "0":
+                return []
+            raise StopIteration("done")
+    
+        fake_redis.xreadgroup.side_effect = fake_xreadgroup
+        monkeypatch.setenv("REDIS_URL", "redis://nidams_watchman:x@localhost:6379")
+        monkeypatch.setenv("WATCHMAN_SERVICE_KEY", "wm-secret")
+>       monkeypatch.setattr(bridge.joblib, "load", lambda _p: trained_bundle)
+E       AttributeError: module 'bridge' has no attribute 'joblib'
+
+phase_3\services\watchman\tests\test_watchman.py:144: AttributeError
+=========================== short test summary info ===========================
+FAILED phase_3/services/watchman/tests/test_watchman.py::test_restart_replays_pending_events
+======================== 1 failed, 16 passed in 22.29s ========================
+=== 5. services/detector-api pytest (runtime_logs + p3_monitoring) ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone
+plugins: anyio-4.16.0
+collecting ... collected 8 items
+
+phase_3/services/detector-api/tests/test_runtime_logs.py::test_runtime_logs_401_without_key PASSED [ 12%]
+phase_3/services/detector-api/tests/test_runtime_logs.py::test_runtime_logs_503_when_redis_unavailable PASSED [ 25%]
+phase_3/services/detector-api/tests/test_runtime_logs.py::test_runtime_logs_returns_mapped_entries_and_filters_by_site PASSED [ 37%]
+phase_3/services/detector-api/tests/test_p3_monitoring.py::test_post_alerts_503_when_watchman_service_key_unset PASSED [ 50%]
+phase_3/services/detector-api/tests/test_p3_monitoring.py::test_post_alerts_401_without_watchman_key PASSED [ 62%]
+phase_3/services/detector-api/tests/test_p3_monitoring.py::test_post_alerts_401_with_wrong_watchman_key PASSED [ 75%]
+phase_3/services/detector-api/tests/test_p3_monitoring.py::test_internal_endpoints_401_without_internal_key PASSED [ 87%]
+phase_3/services/detector-api/tests/test_p3_monitoring.py::test_post_alerts_201_with_watchman_key_and_mocked_db PASSED [100%]
+
+============================== warnings summary ===============================
+phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+phase_3\services\detector-api\main.py:65
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\main.py:65: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\applications.py:4745
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\applications.py:4745: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 8 passed, 3 warnings in 4.04s ========================
+=== 6. docker-compose config ===
+docker-compose config exit: 0

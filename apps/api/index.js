@@ -18,6 +18,7 @@ const REQUIRED_ENV = [
   'CLOUD_REDIS_URL',
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
+  'INTERNAL_API_KEY',
 ]
 
 function validateEnv(env = process.env) {
@@ -68,6 +69,7 @@ function createApiApp(options = {}) {
   const webOrigin = env.WEB_ORIGIN || 'http://localhost:3000'
   const previewTemplate = env.PREVIEW_URL_TEMPLATE || 'http://{slug}.localhost:8080'
   const detectorApiUrl = (env.DETECTOR_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
+  const internalKey = env.INTERNAL_API_KEY || ''
   const fetchImpl = options.fetchImpl || fetch
 
   const supabase = options.supabase || createClient(
@@ -102,7 +104,7 @@ function createApiApp(options = {}) {
       .from('deployment_logs')
       .upsert(
         { slug, log: logText, stream_id: streamId },
-        { onConflict: 'stream_id', ignoreDuplicates: true }
+        { onConflict: 'slug,stream_id', ignoreDuplicates: true }
       )
 
     if (error) {
@@ -114,6 +116,44 @@ function createApiApp(options = {}) {
     if (status) {
       await supabase.from('deployments').update({ status }).eq('slug', slug)
     }
+  }
+
+  async function consumeStreamOnce(slug, group = 'api-log-consumer', consumer = 'api-1') {
+    const streamKey = `logs:${slug}`
+    try {
+      await redis.xgroup('CREATE', streamKey, group, '0', 'MKSTREAM')
+    } catch (err) {
+      if (!String(err?.message || '').includes('BUSYGROUP')) throw err
+    }
+
+    const resp = await redis.xreadgroup('GROUP', group, consumer, 'COUNT', 200, 'STREAMS', streamKey, '>')
+    if (!resp) return 0
+    let processed = 0
+    for (const [, entries] of resp) {
+      for (const [entryId, rawFields] of entries) {
+        const fields = parseStreamFields(rawFields)
+        await saveStreamEntry(slug, entryId, fields)
+        await redis.xack(streamKey, group, entryId)
+        processed += 1
+      }
+    }
+    return processed
+  }
+
+  function startLogConsumer(intervalMs = 2000) {
+    let timer = null
+    const tick = async () => {
+      try {
+        const slugs = await redis.hkeys('deployments:owners')
+        for (const slug of slugs || []) {
+          await consumeStreamOnce(slug)
+        }
+      } catch (err) {
+        console.error('[api] Background log consumer error:', err?.message || err)
+      }
+    }
+    timer = setInterval(tick, intervalMs)
+    return () => clearInterval(timer)
   }
 
   const io = new Server({
@@ -175,7 +215,6 @@ function createApiApp(options = {}) {
         const streamKey = `logs:${slug}`
         let cursor = lastId
 
-        // 1. Backlog via XRANGE in batches of 500
         while (active && socket.connected) {
           const startId = cursor === '0-0' ? '-' : `(${cursor}`
           const batch = await redis.xrange(streamKey, startId, '+', 'COUNT', 500)
@@ -184,12 +223,10 @@ function createApiApp(options = {}) {
             const fields = parseStreamFields(rawFields)
             cursor = entryId
             socket.emit('message', JSON.stringify({ id: entryId, ...fields, log: fields.line }))
-            await saveStreamEntry(slug, entryId, fields)
           }
           if (batch.length < 500) break
         }
 
-        // 2. Live tail via dedicated XREAD connection
         reader = makeReader()
         if (typeof reader.on === 'function') {
           reader.on('error', (err) => console.error('[api] Redis reader error:', err?.message || err))
@@ -203,7 +240,6 @@ function createApiApp(options = {}) {
               const fields = parseStreamFields(rawFields)
               cursor = entryId
               socket.emit('message', JSON.stringify({ id: entryId, ...fields, log: fields.line }))
-              await saveStreamEntry(slug, entryId, fields)
             }
           }
         }
@@ -236,19 +272,19 @@ function createApiApp(options = {}) {
     res.status(200).json({ status: 'ok' })
   })
 
-  app.get('/projects/:slug/runtime-logs', async (req, res) => {
+  async function requireOwnedDeployment(req, res) {
     const authHeader = req.headers.authorization || ''
     const provided = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
     const user = await verifySupabaseToken(provided)
     if (!user) {
-      return res.status(401).json({ error: 'Unauthorized' })
+      res.status(401).json({ error: 'Unauthorized' })
+      return null
     }
-
     const { slug } = req.params
     if (!SLUG_RE.test(slug)) {
-      return res.status(400).json({ error: 'Invalid slug' })
+      res.status(400).json({ error: 'Invalid slug' })
+      return null
     }
-
     const { data: deployment, error } = await supabase
       .from('deployments')
       .select('user_id')
@@ -256,30 +292,59 @@ function createApiApp(options = {}) {
       .maybeSingle()
 
     if (error) {
-      return res.status(502).json({ error: 'Database unavailable' })
+      res.status(502).json({ error: 'Database unavailable' })
+      return null
     }
     if (!deployment || deployment.user_id !== user.id) {
-      return res.status(403).json({ error: 'Forbidden' })
+      res.status(403).json({ error: 'Forbidden' })
+      return null
     }
+    return { user, slug }
+  }
+
+  app.get('/projects/:slug/runtime-logs', async (req, res) => {
+    const ctx = await requireOwnedDeployment(req, res)
+    if (!ctx) return
 
     const dashKey = env.DASHBOARD_API_KEY || ''
     if (!dashKey) {
       return res.status(503).json({ error: 'Runtime logs unavailable' })
     }
-
     const limit = Math.min(Math.max(Number(req.query.limit || 50), 1), 200)
     try {
       const upstream = await fetchImpl(
-        `${detectorApiUrl}/runtime-logs?site_id=${encodeURIComponent(slug)}&limit=${limit}`,
+        `${detectorApiUrl}/runtime-logs?site_id=${encodeURIComponent(ctx.slug)}&limit=${limit}`,
         { headers: { 'X-Dashboard-Key': dashKey } }
       )
       if (!upstream.ok) {
         return res.status(502).json({ error: 'Runtime logs unavailable' })
       }
-      const rows = await upstream.json()
-      return res.status(200).json(rows)
+      return res.status(200).json(await upstream.json())
     } catch {
       return res.status(502).json({ error: 'Runtime logs unavailable' })
+    }
+  })
+
+  app.get('/projects/:slug/alerts', async (req, res) => {
+    const ctx = await requireOwnedDeployment(req, res)
+    if (!ctx) return
+
+    const dashKey = env.DASHBOARD_API_KEY || ''
+    if (!dashKey) {
+      return res.status(503).json({ error: 'Alerts unavailable' })
+    }
+    const limit = Math.min(Math.max(Number(req.query.limit || 100), 1), 500)
+    try {
+      const upstream = await fetchImpl(
+        `${detectorApiUrl}/alerts?site_id=${encodeURIComponent(ctx.slug)}&limit=${limit}`,
+        { headers: { 'X-Dashboard-Key': dashKey } }
+      )
+      if (!upstream.ok) {
+        return res.status(502).json({ error: 'Alerts unavailable' })
+      }
+      return res.status(200).json(await upstream.json())
+    } catch {
+      return res.status(502).json({ error: 'Alerts unavailable' })
     }
   })
 
@@ -343,6 +408,28 @@ function createApiApp(options = {}) {
       }
     }
 
+    // Step 2: Register owner & site in detector-api before RunTask
+    try {
+      const internalHeaders = { 'Content-Type': 'application/json', 'X-Internal-Key': internalKey }
+      const ownerResp = await fetchImpl(`${detectorApiUrl}/internal/owners/${encodeURIComponent(user.id)}`, {
+        method: 'PUT',
+        headers: internalHeaders,
+        body: JSON.stringify({ name: user.id }),
+      })
+      if (!ownerResp.ok) throw new Error(`owner registration HTTP ${ownerResp.status}`)
+
+      const siteResp = await fetchImpl(`${detectorApiUrl}/internal/sites/${encodeURIComponent(projectSlug)}`, {
+        method: 'PUT',
+        headers: internalHeaders,
+        body: JSON.stringify({ name: projectSlug, owner_id: user.id }),
+      })
+      if (!siteResp.ok) throw new Error(`site registration HTTP ${siteResp.status}`)
+    } catch (err) {
+      console.error('[api] Detector registration failed:', err?.message || err)
+      await supabase.from('deployments').update({ status: 'failed' }).eq('slug', projectSlug)
+      return res.status(503).json({ error: 'Monitoring service unavailable' })
+    }
+
     try {
       await redis.hset('deployments:owners', projectSlug, user.id)
     } catch (err) {
@@ -380,6 +467,12 @@ function createApiApp(options = {}) {
       console.error('[api] ECS RunTask failed:', err?.message || err)
       await supabase.from('deployments').update({ status: 'failed' }).eq('slug', projectSlug)
       try {
+        await fetchImpl(`${detectorApiUrl}/internal/sites/${encodeURIComponent(projectSlug)}`, {
+          method: 'DELETE',
+          headers: { 'X-Internal-Key': internalKey },
+        })
+      } catch {}
+      try {
         await redis.hdel('deployments:owners', projectSlug)
       } catch {}
       return res.status(502).json({ error: 'Failed to queue build' })
@@ -394,14 +487,15 @@ function createApiApp(options = {}) {
     })
   })
 
-  return { app, io, redis, saveStreamEntry }
+  return { app, io, redis, saveStreamEntry, consumeStreamOnce, startLogConsumer }
 }
 
 if (require.main === module) {
   validateEnv()
   const port = Number(process.env.PORT || 9000)
   const socketPort = Number(process.env.SOCKET_PORT || 9002)
-  const { app, io } = createApiApp()
+  const { app, io, startLogConsumer } = createApiApp()
+  startLogConsumer()
   io.listen(socketPort)
   console.log(`Socket Server ${socketPort}`)
   app.listen(port, () => console.log(`API Server Running..${port}`))

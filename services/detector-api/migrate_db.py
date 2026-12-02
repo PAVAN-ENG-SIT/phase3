@@ -24,6 +24,10 @@ def migrate():
             ALTER TABLE alerts
             ADD COLUMN IF NOT EXISTS ml_status VARCHAR(20)
         """))
+        connection.execute(text("""
+            ALTER TABLE sites
+            ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE
+        """))
 
     print("Database migration completed successfully!")
 

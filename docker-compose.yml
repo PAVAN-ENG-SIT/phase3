@@ -28,7 +28,7 @@ services:
         cat <<EOF > /tmp/users.acl
         user default on >$${REDIS_ADMIN_PASSWORD} ~* &* +@all
         user nidams_proxy on >$${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
-        user nidams_watchman on >$${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange
+        user nidams_watchman on >$${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents ~security:unregistered -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange +xadd
         user build on >$${REDIS_BUILD_PASSWORD} ~logs:* -@all +ping +xadd +expire
         user nidams_api on >$${REDIS_API_PASSWORD} ~deployments:owners ~logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +xrange +xread +xlen
         EOF
@@ -56,6 +56,8 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/${POSTGRES_DB:?set in .env}
       DASHBOARD_API_KEY: ${DASHBOARD_API_KEY:?set in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      WATCHMAN_SERVICE_KEY: ${WATCHMAN_SERVICE_KEY:?set in .env}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:?set in .env}
       REDIS_URL: redis://nidams_watchman:${REDIS_WATCHMAN_PASSWORD:?set in .env}@redis:6379
     ports:
       - "127.0.0.1:8000:8000"
@@ -73,16 +75,15 @@ services:
     build:
       context: ./services/watchman
     environment:
+      WATCHMAN_SERVICE_KEY: ${WATCHMAN_SERVICE_KEY:?set in .env}
       REDIS_URL: redis://nidams_watchman:${REDIS_WATCHMAN_PASSWORD:?set in .env}@redis:6379
       REDIS_STREAM: ${REDIS_STREAM:-security:requests}
       REDIS_GROUP: ${REDIS_GROUP:-watchman-group}
       REDIS_CONSUMER: ${REDIS_CONSUMER:-watchman-1}
       DETECTOR_API_URL: http://detector-api:8000/alerts
-      SITE_KEYS_FILE: /app/site_keys.json
       MODEL_PATH: ${MODEL_PATH:-models/model.joblib}
       WATCHMAN_WINDOW_SECONDS: ${WATCHMAN_WINDOW_SECONDS:-60}
     volumes:
-      - ./services/watchman/site_keys.json:/app/site_keys.json:ro
       - ./services/watchman/models:/app/models:ro
     depends_on:
       redis:

@@ -159,3 +159,26 @@ test('Phase 2: stream logger writes lines in order, retries 3 times, and fails o
   // Status line throws
   await assert.rejects(() => failLogger.writeLine('Deployment Complete!', 'Uploading'), /Failed to write status line/)
 })
+
+test('Step 0.3: serial write queue preserves exact order across 3 interleaved chunks', async () => {
+  const { createStreamLogger } = require('../script')
+  const written = []
+  let toggle = 0
+  const fakeRedis = {
+    async xadd(_k, _m, _t, _c, _id, _lk, line) {
+      toggle += 1
+      // Varying async delays to verify serial queue prevents interleaving
+      await new Promise((r) => setTimeout(r, toggle % 2 === 0 ? 15 : 2))
+      written.push(line)
+      return `${written.length}-0`
+    },
+  }
+  const logger = createStreamLogger(fakeRedis, 'q-site')
+  logger.writeChunk('c1-a\nc1-b', 'Building')
+  logger.writeChunk('c2-a\nc2-b', 'Building')
+  logger.writeChunk('c3-a\nc3-b', 'Building')
+  await logger.flush()
+  await logger.writeLine('Deployment Complete!', 'Uploading')
+
+  assert.deepEqual(written, ['c1-a', 'c1-b', 'c2-a', 'c2-b', 'c3-a', 'c3-b', 'Deployment Complete!'])
+})

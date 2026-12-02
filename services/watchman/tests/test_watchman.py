@@ -83,32 +83,32 @@ def test_ml_score_in_zero_one_range(trained_bundle):
 
 
 def test_malformed_event_counted_and_acked(trained_bundle):
-    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-    acks = bridge.process_entries([("bad-1", {"ts": "bad"})], trained_bundle, {"demo": "k1"}, "http://x/alerts", session=FakeSession(201), stats=stats)
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries([("bad-1", {"ts": "bad"})], trained_bundle, "wm-secret", "http://x/alerts", session=FakeSession(201), stats=stats)
     assert stats["malformed"] == 1
     assert acks == ["bad-1"]
 
 
 def test_409_counted_as_success_and_acked(trained_bundle):
     entries = [(f"ok-{i}", make_proxy_event(path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
-    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-    acks = bridge.process_entries(entries, trained_bundle, {"demo": "k1"}, "http://x/alerts", session=FakeSession(409), stats=stats)
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=FakeSession(409), stats=stats)
     assert stats["ok"] == 1
     assert len(acks) == 10
 
 
 def test_5xx_keeps_events_pending(trained_bundle):
     entries = [(f"ok-{i}", make_proxy_event(path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
-    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-    acks = bridge.process_entries(entries, trained_bundle, {"demo": "k1"}, "http://x/alerts", session=FakeSession(500), stats=stats)
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=FakeSession(500), stats=stats)
     assert stats["retry"] == 1
     assert acks == []
 
 
 def test_422_dropped_and_acked(trained_bundle):
     entries = [(f"ok-{i}", make_proxy_event(path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
-    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-    acks = bridge.process_entries(entries, trained_bundle, {"demo": "k1"}, "http://x/alerts", session=FakeSession(422), stats=stats)
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=FakeSession(422), stats=stats)
     assert stats["dropped_4xx"] == 1
     assert len(acks) == 10
 
@@ -119,8 +119,8 @@ def test_timeout_keeps_events_pending(trained_bundle):
             raise requests.Timeout("timed out")
 
     entries = [(f"ok-{i}", make_proxy_event(path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
-    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-    acks = bridge.process_entries(entries, trained_bundle, {"demo": "k1"}, "http://x/alerts", session=TimeoutSession(), stats=stats)
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=TimeoutSession(), stats=stats)
     assert stats["retry"] == 1
     assert acks == []
 
@@ -140,9 +140,9 @@ def test_restart_replays_pending_events(monkeypatch, trained_bundle):
 
     fake_redis.xreadgroup.side_effect = fake_xreadgroup
     monkeypatch.setenv("REDIS_URL", "redis://nidams_watchman:x@localhost:6379")
-    monkeypatch.setattr(bridge.joblib, "load", lambda _p: trained_bundle)
+    monkeypatch.setenv("WATCHMAN_SERVICE_KEY", "wm-secret")
+    monkeypatch.setattr(bridge, "load_model", lambda _p: trained_bundle)
     monkeypatch.setattr(bridge.redis.Redis, "from_url", lambda *a, **kw: fake_redis)
-    monkeypatch.setattr(bridge, "load_site_keys", lambda _p: {"demo": "k1"})
     monkeypatch.setattr(bridge.requests, "post", lambda *a, **kw: FakeResp(201))
 
     with pytest.raises(StopIteration):
@@ -152,6 +152,58 @@ def test_restart_replays_pending_events(monkeypatch, trained_bundle):
     assert calls[1] == {"security:requests": "0"}
     assert calls[2] == {"security:requests": ">"}
     fake_redis.xack.assert_called_once()
+
+
+def test_unknown_site_quarantined_and_acked(trained_bundle, capsys):
+    class UnknownSiteResp:
+        status_code = 422
+        text = '{"detail": "Unknown site_id"}'
+
+    class UnknownSiteSession:
+        def post(self, *args, **kwargs):
+            return UnknownSiteResp()
+
+    quarantined = []
+    entries = [(f"unk-{i}", make_proxy_event(site_id="unreg-site", path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
+    stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    acks = bridge.process_entries(
+        entries,
+        trained_bundle,
+        "wm-secret",
+        "http://x/alerts",
+        session=UnknownSiteSession(),
+        stats=stats,
+        quarantine_fn=lambda sid, mid, raw: quarantined.append((sid, mid)),
+    )
+    assert stats["quarantined"] == 1
+    assert len(quarantined) == 10
+    assert len(acks) == 10
+    out = capsys.readouterr().out
+    assert "Unknown site_id=unreg-site" in out
+
+
+def test_dynamic_site_monitored_without_restart(trained_bundle):
+    registered = set()
+
+    class DynamicSession:
+        def post(self, _url, json=None, headers=None, timeout=5.0):
+            assert headers["X-Watchman-Key"] == "wm-secret"
+            if json["site_id"] in registered:
+                return FakeResp(201)
+            r = FakeResp(422)
+            r.text = "Unknown site_id"
+            return r
+
+    entries = [(f"dyn-{i}", make_proxy_event(site_id="new-site", path=f"/scan-{i}", status=404, ts=1700000001.0 + i)) for i in range(10)]
+    stats1 = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=DynamicSession(), stats=stats1)
+    assert stats1["quarantined"] == 1
+
+    # Register site dynamically without restarting watchman
+    registered.add("new-site")
+    stats2 = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+    bridge.process_entries(entries, trained_bundle, "wm-secret", "http://x/alerts", session=DynamicSession(), stats=stats2)
+    assert stats2["ok"] == 1
 
 
 def test_missing_model_fallback_produces_rules_alerts(tmp_path):

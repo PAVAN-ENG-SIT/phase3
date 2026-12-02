@@ -215,8 +215,15 @@ function createStreamLogger(redis, slug, options = {}) {
   const maxRetries = options.maxRetries ?? 3
   const baseDelayMs = options.baseDelayMs ?? 100
   const sleep = options.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)))
+  let queue = Promise.resolve()
 
-  async function writeLine(line, stage = 'log') {
+  function enqueue(task) {
+    const next = queue.then(task, task)
+    queue = next.catch(() => {})
+    return next
+  }
+
+  async function writeLineImmediate(line, stage = 'log') {
     const ts = String(Date.now())
     let lastErr
     for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
@@ -236,14 +243,24 @@ function createStreamLogger(redis, slug, options = {}) {
     return null
   }
 
-  async function writeChunk(chunk, stage = 'log') {
-    const lines = String(chunk).split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean)
-    for (const line of lines) {
-      await writeLine(line, stage)
-    }
+  function writeLine(line, stage = 'log') {
+    return enqueue(() => writeLineImmediate(line, stage))
   }
 
-  return { writeLine, writeChunk, streamKey }
+  function writeChunk(chunk, stage = 'log') {
+    const lines = String(chunk).split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean)
+    return enqueue(async () => {
+      for (const line of lines) {
+        await writeLineImmediate(line, stage)
+      }
+    })
+  }
+
+  function flush() {
+    return queue
+  }
+
+  return { writeLine, writeChunk, flush, streamKey }
 }
 
 async function init() {
@@ -335,9 +352,11 @@ async function init() {
       await s3Client.send(command)
       await logger.writeLine(`uploaded ${file.rel}`, 'Uploading')
     }
+    await logger.flush()
     await logger.writeLine('Deployment Complete!', 'Uploading')
   } catch (err) {
     try {
+      await logger.flush()
       await logger.writeLine(`Deployment failed: ${err?.message || 'unknown error'}`, 'log')
     } catch {
       process.exitCode = 1

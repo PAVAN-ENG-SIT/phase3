@@ -1,16 +1,14 @@
-"""Redis Streams to Detector API bridge for Watchman."""
-import json
+"""Redis Streams to Detector API bridge for Watchman (Option B service key)."""
 import os
 import time
-from pathlib import Path
 
-import joblib
 import redis
 import requests
 
 from detect import MLCircuitBreaker, WINDOW, detect, load_model
 
 REQUIRED_FIELDS = ("ts", "site_id", "ip", "method", "path", "status", "bytes", "duration_ms")
+QUARANTINE_STREAM = "security:unregistered"
 
 
 def map_proxy_event(raw: dict) -> tuple[str, dict] | None:
@@ -49,20 +47,13 @@ def map_proxy_event(raw: dict) -> tuple[str, dict] | None:
     }
 
 
-def load_site_keys(path: str) -> dict[str, str]:
-    p = Path(path)
-    if not p.exists():
-        return {}
-    return json.loads(p.read_text(encoding="utf-8"))
-
-
-def post_alert(api_url: str, site_key: str, alert: dict, session=requests, timeout: float = 5.0) -> str:
-    """Return 'ok', 'drop', or 'retry' based on HTTP status."""
+def post_alert(api_url: str, service_key: str, alert: dict, session=requests, timeout: float = 5.0) -> str:
+    """Return 'ok', 'unknown_site', 'drop', or 'retry' based on HTTP status."""
     try:
         resp = session.post(
             api_url,
             json=alert,
-            headers={"X-Site-Key": site_key},
+            headers={"X-Watchman-Key": service_key},
             timeout=timeout,
         )
     except requests.RequestException as exc:
@@ -71,6 +62,8 @@ def post_alert(api_url: str, site_key: str, alert: dict, session=requests, timeo
 
     if resp.status_code in (201, 409):
         return "ok"
+    if resp.status_code == 422 and "Unknown site_id" in resp.text:
+        return "unknown_site"
     if 400 <= resp.status_code < 500:
         print(f"[watchman] Dropping alert {alert.get('alert_id')} due to HTTP {resp.status_code}: {resp.text[:200]}")
         return "drop"
@@ -81,19 +74,20 @@ def post_alert(api_url: str, site_key: str, alert: dict, session=requests, timeo
 def process_entries(
     entries: list[tuple[str, dict]],
     bundle: dict | None,
-    site_keys: dict[str, str],
+    service_key: str,
     api_url: str,
     window: int = WINDOW,
     session=requests,
     stats: dict | None = None,
     breaker: MLCircuitBreaker | None = None,
+    quarantine_fn=None,
 ) -> list[str]:
     """Score a batch of (msg_id, raw_fields) grouped by (site_id, ip, 60s window). Returns msg_ids to XACK."""
     if stats is None:
-        stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
+        stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
 
     ack_ids: list[str] = []
-    buckets: dict[tuple[str, int], list[tuple[str, dict]]] = {}
+    buckets: dict[tuple[str, int], list[tuple[str, dict, dict]]] = {}
 
     for msg_id, raw in entries:
         mapped = map_proxy_event(raw)
@@ -103,28 +97,31 @@ def process_entries(
             continue
         site_id, rec = mapped
         w = int(rec["ts"] // window)
-        buckets.setdefault((site_id, w), []).append((msg_id, rec))
+        buckets.setdefault((site_id, w), []).append((msg_id, rec, raw))
 
     for (site_id, _w), items in buckets.items():
-        msg_ids = [m for m, _ in items]
-        records = [r for _, r in items]
+        msg_ids = [m for m, _, _ in items]
+        records = [r for _, r, _ in items]
+        raw_items = [(m, raw) for m, _, raw in items]
         alerts = detect(records, bundle, site_id=site_id, owner=site_id, breaker=breaker)
         if not alerts:
             ack_ids.extend(msg_ids)
             continue
 
-        site_key = site_keys.get(site_id)
-        if not site_key:
-            print(f"[watchman] Missing site key for site_id={site_id}; dropping {len(alerts)} alerts")
-            stats["missing_key"] += len(alerts)
-            ack_ids.extend(msg_ids)
-            continue
-
         should_retry = False
+        quarantined = False
         for al in alerts:
-            outcome = post_alert(api_url, site_key, al, session=session)
+            outcome = post_alert(api_url, service_key, al, session=session)
             if outcome == "ok":
                 stats["ok"] += 1
+            elif outcome == "unknown_site":
+                stats["quarantined"] += 1
+                quarantined = True
+                for mid, raw_fields in raw_items:
+                    print(f"[watchman] Unknown site_id={site_id} stream_id={mid}; quarantining to {QUARANTINE_STREAM}")
+                    if quarantine_fn is not None:
+                        quarantine_fn(site_id, mid, raw_fields)
+                break
             elif outcome == "drop":
                 stats["dropped_4xx"] += 1
             else:
@@ -132,7 +129,7 @@ def process_entries(
                 should_retry = True
                 break
 
-        if not should_retry:
+        if not should_retry or quarantined:
             ack_ids.extend(msg_ids)
 
     return ack_ids
@@ -159,12 +156,12 @@ def send_heartbeat(heartbeat_url: str, consumer: str, mode: str, session=request
 
 def run_bridge():
     redis_url = os.environ["REDIS_URL"]
+    service_key = os.environ["WATCHMAN_SERVICE_KEY"]
     stream = os.getenv("REDIS_STREAM", "security:requests")
     group = os.getenv("REDIS_GROUP", "watchman-group")
     consumer = os.getenv("REDIS_CONSUMER", "watchman-1")
     api_url = os.getenv("DETECTOR_API_URL", "http://127.0.0.1:8000/alerts")
     heartbeat_url = os.getenv("DETECTOR_HEARTBEAT_URL", api_url.rsplit("/", 1)[0] + "/watchman/heartbeat")
-    site_keys_file = os.getenv("SITE_KEYS_FILE", "./site_keys.json")
     model_path = os.getenv("MODEL_PATH", "models/model.joblib")
     window = int(os.getenv("WATCHMAN_WINDOW_SECONDS", str(WINDOW)))
 
@@ -173,7 +170,13 @@ def run_bridge():
     r = redis.Redis.from_url(redis_url, decode_responses=True)
     ensure_group(r, stream, group)
 
-    read_id = "0"  # Replay pending events first on startup
+    def quarantine(site_id: str, msg_id: str, raw_fields: dict):
+        payload = {str(k): str(v) for k, v in raw_fields.items()}
+        payload["quarantined_site_id"] = site_id
+        payload["source_stream_id"] = msg_id
+        r.xadd(QUARANTINE_STREAM, payload, maxlen=10000, approximate=True)
+
+    read_id = "0"
     backoff = 1.0
     last_heartbeat = 0.0
     mode = "rules_only" if bundle is None else "hybrid"
@@ -186,13 +189,7 @@ def run_bridge():
             send_heartbeat(heartbeat_url, consumer, mode)
             last_heartbeat = now
 
-        try:
-            resp = r.xreadgroup(group, consumer, {stream: read_id}, count=200, block=2000)
-        except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as exc:
-            print(f"[watchman] Redis connection interrupted; retrying in {backoff:.1f}s")
-            time.sleep(backoff)
-            backoff = min(backoff * 2, 30.0)
-            continue
+        resp = r.xreadgroup(group, consumer, {stream: read_id}, count=200, block=2000)
         if not resp:
             if read_id == "0":
                 read_id = ">"
@@ -204,9 +201,17 @@ def run_bridge():
                 read_id = ">"
             continue
 
-        site_keys = load_site_keys(site_keys_file)
-        stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "retry": 0, "missing_key": 0}
-        ack_ids = process_entries(entries, bundle, site_keys, api_url, window=window, stats=stats, breaker=breaker)
+        stats = {"malformed": 0, "ok": 0, "dropped_4xx": 0, "quarantined": 0, "retry": 0}
+        ack_ids = process_entries(
+            entries,
+            bundle,
+            service_key,
+            api_url,
+            window=window,
+            stats=stats,
+            breaker=breaker,
+            quarantine_fn=quarantine,
+        )
         if ack_ids:
             r.xack(stream, group, *ack_ids)
 

@@ -25,6 +25,7 @@ class Site(Base):
     owner_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("owners.owner_id"), nullable=True
     )
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
 class SiteKey(Base):

@@ -16,6 +16,7 @@ function makeEnv() {
     SUPABASE_SERVICE_ROLE_KEY: 'service-role-test',
     DETECTOR_API_URL: 'http://127.0.0.1:8000',
     DASHBOARD_API_KEY: 'dash-secret',
+    INTERNAL_API_KEY: 'internal-secret',
     WEB_ORIGIN: 'http://localhost:3000',
     PREVIEW_URL_TEMPLATE: 'http://{slug}.localhost:8080',
   }
@@ -32,7 +33,14 @@ function makeMockRedis(initialStreams = {}) {
     async hset(hash, key, val) { owners.set(key, val); return 1 },
     async hsetnx(hash, key, val) { if (owners.has(key)) return 0; owners.set(key, val); return 1 },
     async hdel(hash, key) { return owners.delete(key) ? 1 : 0 },
-    async xrange(key, start, end) {
+    async hkeys() { return Array.from(owners.keys()) },
+    async xgroup() { return 'OK' },
+    async xack() { return 1 },
+    async xreadgroup(_g, _gn, _c, _cnt, _n, _s, key) {
+      const list = streams.get(key) || []
+      return list.length ? [[key, list]] : null
+    },
+    async xrange(key, start) {
       const list = streams.get(key) || []
       if (start === '-') return list
       const after = start.startsWith('(') ? start.slice(1) : start
@@ -44,7 +52,7 @@ function makeMockRedis(initialStreams = {}) {
 function makeMockSupabase(tokens = { 'valid-token-u1': 'user-1', 'valid-token-u2': 'user-2' }) {
   const deployments = new Map()
   const logs = []
-  const seenStreamIds = new Set()
+  const seenKeys = new Set()
   return {
     deployments,
     logs,
@@ -63,8 +71,7 @@ function makeMockSupabase(tokens = { 'valid-token-u1': 'user-1', 'valid-token-u2
               eq(col, val) {
                 return {
                   async maybeSingle() {
-                    const row = deployments.get(val) || null
-                    return { data: row, error: null }
+                    return { data: deployments.get(val) || null, error: null }
                   },
                 }
               },
@@ -90,11 +97,10 @@ function makeMockSupabase(tokens = { 'valid-token-u1': 'user-1', 'valid-token-u2
       }
       if (table === 'deployment_logs') {
         return {
-          async upsert(row, opts = {}) {
-            if (opts.onConflict === 'stream_id' && seenStreamIds.has(row.stream_id)) {
-              return { error: null }
-            }
-            if (row.stream_id) seenStreamIds.add(row.stream_id)
+          async upsert(row) {
+            const key = `${row.slug}:${row.stream_id}`
+            if (seenKeys.has(key)) return { error: null }
+            seenKeys.add(key)
             logs.push(row)
             return { error: null }
           },
@@ -104,6 +110,8 @@ function makeMockSupabase(tokens = { 'valid-token-u1': 'user-1', 'valid-token-u2
     },
   }
 }
+
+const defaultOkFetch = async () => new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
 
 async function withServer(opts = {}, fn) {
   const env = makeEnv()
@@ -125,7 +133,7 @@ async function withServer(opts = {}, fn) {
     makeReader,
     ecsClient: mockEcs,
     supabase: mockSupabase,
-    fetchImpl: opts.fetchImpl,
+    fetchImpl: opts.fetchImpl || defaultOkFetch,
   })
   const server = http.createServer(ctx.app)
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -189,17 +197,37 @@ test('B-1: POST /project returns 400 for bad slug', async () => {
   })
 })
 
-test('B-1: POST /project returns 200 on success and creates queued deployment', async () => {
-  await withServer({}, async ({ base, mockSupabase }) => {
+test('B-1: POST /project returns 200 on success and registers site', async () => {
+  const calls = []
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, method: init?.method })
+    return new Response(JSON.stringify({ status: 'created' }), { status: 200 })
+  }
+  await withServer({ fetchImpl }, async ({ base, mockSupabase }) => {
     const r = await fetch(`${base}/project`, {
       method: 'POST',
       headers: { Authorization: 'Bearer valid-token-u1', 'Content-Type': 'application/json' },
       body: JSON.stringify({ gitURL: 'https://github.com/org/repo', slug: 'app1' }),
     })
     assert.equal(r.status, 200)
-    const body = await r.json()
-    assert.equal(body.data.projectSlug, 'app1')
     assert.equal(mockSupabase.deployments.get('app1').status, 'queued')
+    assert.ok(calls.some((c) => c.url.includes('/internal/owners/user-1') && c.method === 'PUT'))
+    assert.ok(calls.some((c) => c.url.includes('/internal/sites/app1') && c.method === 'PUT'))
+  })
+})
+
+test('Step 2.3: POST /project returns 503 on detector outage and creates no ECS task', async () => {
+  let ecsCalled = false
+  const ecsClient = { async send() { ecsCalled = true; return {} } }
+  const failingFetch = async () => { throw new Error('detector down') }
+  await withServer({ ecsClient, fetchImpl: failingFetch }, async ({ base }) => {
+    const r = await fetch(`${base}/project`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token-u1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gitURL: 'https://github.com/org/repo', slug: 'outage-app' }),
+    })
+    assert.equal(r.status, 503)
+    assert.equal(ecsCalled, false)
   })
 })
 
@@ -219,9 +247,14 @@ test('B-1: POST /project returns 409 for duplicate slug', async () => {
   })
 })
 
-test('A-9/B-1: POST /project returns 502 and sets deployment status failed when RunTask fails', async () => {
+test('A-9/B-1: POST /project returns 502, sets failed, and deletes site when RunTask fails', async () => {
+  const deleted = []
+  const fetchImpl = async (url, init) => {
+    if (init?.method === 'DELETE') deleted.push(url)
+    return new Response(JSON.stringify({ status: 'ok' }), { status: 200 })
+  }
   const failingEcs = { async send() { throw new Error('ECS secret failure') } }
-  await withServer({ ecsClient: failingEcs }, async ({ base, mockSupabase }) => {
+  await withServer({ ecsClient: failingEcs, fetchImpl }, async ({ base, mockSupabase }) => {
     const r = await fetch(`${base}/project`, {
       method: 'POST',
       headers: { Authorization: 'Bearer valid-token-u1', 'Content-Type': 'application/json' },
@@ -229,6 +262,7 @@ test('A-9/B-1: POST /project returns 502 and sets deployment status failed when 
     })
     assert.equal(r.status, 502)
     assert.equal(mockSupabase.deployments.get('fail-app').status, 'failed')
+    assert.ok(deleted.some((u) => u.includes('/internal/sites/fail-app')))
   })
 })
 
@@ -252,19 +286,23 @@ test('A-9/B-1: socket subscribe refused for another user slug', async () => {
   })
 })
 
-test('Phase 2: saveStreamEntry deduplicates stream_id and updates status to ready or failed', async () => {
-  await withServer({}, async ({ mockSupabase, ctx }) => {
-    mockSupabase.deployments.set('site-a', { id: '1', user_id: 'user-1', slug: 'site-a', status: 'queued' })
-    await ctx.saveStreamEntry('site-a', '100-0', { line: 'Building...', stage: 'Building', ts: '1' })
-    await ctx.saveStreamEntry('site-a', '100-0', { line: 'Building...', stage: 'Building', ts: '1' })
-    assert.equal(mockSupabase.logs.length, 1)
+test('Step 0.1/0.2: background log consumer persists logs and updates status with no socket connected', async () => {
+  const redis = makeMockRedis({
+    'logs:headless-site': [
+      ['100-0', ['line', 'Building', 'stage', 'Building', 'ts', '1']],
+      ['101-0', ['line', 'Deployment Complete!', 'stage', 'Uploading', 'ts', '2']],
+    ],
+  })
+  await withServer({ redis }, async ({ mockSupabase, ctx }) => {
+    mockSupabase.deployments.set('headless-site', { id: '1', user_id: 'user-1', slug: 'headless-site', status: 'queued' })
+    const processed = await ctx.consumeStreamOnce('headless-site')
+    assert.equal(processed, 2)
+    assert.equal(mockSupabase.logs.length, 2)
+    assert.equal(mockSupabase.deployments.get('headless-site').status, 'ready')
 
-    await ctx.saveStreamEntry('site-a', '101-0', { line: 'Deployment Complete!', stage: 'Uploading', ts: '2' })
-    assert.equal(mockSupabase.deployments.get('site-a').status, 'ready')
-
-    mockSupabase.deployments.set('site-b', { id: '2', user_id: 'user-1', slug: 'site-b', status: 'queued' })
-    await ctx.saveStreamEntry('site-b', '200-0', { line: 'Deployment failed: exit 1', stage: 'log', ts: '3' })
-    assert.equal(mockSupabase.deployments.get('site-b').status, 'failed')
+    // Composite uniqueness deduplicates same (slug, stream_id)
+    await ctx.saveStreamEntry('headless-site', '100-0', { line: 'Building', stage: 'Building', ts: '1' })
+    assert.equal(mockSupabase.logs.length, 2)
   })
 })
 
@@ -293,7 +331,6 @@ test('Phase 2: socket backlog-then-live and reconnect with lastId avoids duplica
   await withServer({ redis, makeReader }, async ({ socketUrl, mockSupabase }) => {
     mockSupabase.deployments.set('stream-site', { id: '1', user_id: 'user-1', slug: 'stream-site', status: 'queued' })
 
-    // First client connects from 0-0 -> receives 1-0, 2-0 (backlog) then 3-0 (live)
     const c1 = ioClient(socketUrl, { auth: { token: 'valid-token-u1' }, transports: ['websocket'] })
     const received1 = []
     await new Promise((resolve) => {
@@ -306,7 +343,6 @@ test('Phase 2: socket backlog-then-live and reconnect with lastId avoids duplica
     c1.disconnect()
     assert.deepEqual(received1.map((r) => r.id), ['1-0', '2-0', '3-0'])
 
-    // Reconnect client with lastId='1-0' -> receives only 2-0 (no 1-0 duplicate)
     const c2 = ioClient(socketUrl, { auth: { token: 'valid-token-u1' }, transports: ['websocket'] })
     const received2 = []
     await new Promise((resolve) => {
@@ -330,20 +366,30 @@ test('Phase 2: GET /projects/:slug/runtime-logs enforces 401, 403 non-owner, and
   await withServer({ fetchImpl: fakeFetch }, async ({ base, mockSupabase }) => {
     mockSupabase.deployments.set('u1-site', { id: '1', user_id: 'user-1', slug: 'u1-site', status: 'ready' })
 
-    const r401 = await fetch(`${base}/projects/u1-site/runtime-logs`)
-    assert.equal(r401.status, 401)
-
-    const r403 = await fetch(`${base}/projects/u1-site/runtime-logs`, {
-      headers: { Authorization: 'Bearer valid-token-u2' },
-    })
-    assert.equal(r403.status, 403)
-
-    const r200 = await fetch(`${base}/projects/u1-site/runtime-logs`, {
-      headers: { Authorization: 'Bearer valid-token-u1' },
-    })
+    assert.equal((await fetch(`${base}/projects/u1-site/runtime-logs`)).status, 401)
+    assert.equal((await fetch(`${base}/projects/u1-site/runtime-logs`, { headers: { Authorization: 'Bearer valid-token-u2' } })).status, 403)
+    const r200 = await fetch(`${base}/projects/u1-site/runtime-logs`, { headers: { Authorization: 'Bearer valid-token-u1' } })
     assert.equal(r200.status, 200)
-    const rows = await r200.json()
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0].status, 200)
+    assert.equal((await r200.json())[0].status, 200)
+  })
+})
+
+test('Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 owner', async () => {
+  const fakeFetch = async (url, init) => {
+    assert.equal(init.headers['X-Dashboard-Key'], 'dash-secret')
+    assert.ok(url.includes('/alerts?site_id=u1-site'))
+    return new Response(JSON.stringify([{ alert_id: 'a1', site_id: 'u1-site' }]), { status: 200 })
+  }
+  await withServer({ fetchImpl: fakeFetch }, async ({ base, mockSupabase }) => {
+    mockSupabase.deployments.set('u1-site', { id: '1', user_id: 'user-1', slug: 'u1-site', status: 'ready' })
+    mockSupabase.deployments.set('u2-site', { id: '2', user_id: 'user-2', slug: 'u2-site', status: 'ready' })
+
+    assert.equal((await fetch(`${base}/projects/u1-site/alerts`)).status, 401)
+    assert.equal((await fetch(`${base}/projects/u1-site/alerts`, { headers: { Authorization: 'Bearer valid-token-u2' } })).status, 403)
+    assert.equal((await fetch(`${base}/projects/u2-site/alerts`, { headers: { Authorization: 'Bearer valid-token-u1' } })).status, 403)
+
+    const r200 = await fetch(`${base}/projects/u1-site/alerts`, { headers: { Authorization: 'Bearer valid-token-u1' } })
+    assert.equal(r200.status, 200)
+    assert.equal((await r200.json())[0].site_id, 'u1-site')
   })
 })

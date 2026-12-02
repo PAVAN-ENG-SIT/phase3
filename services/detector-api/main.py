@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database import get_db, test_database_connection
-from models import Alert, Site, SiteKey
+from models import Alert, Owner, Site, SiteKey
 from schemas import AlertCreate, AlertResponse
 
 MAX_BODY_BYTES = 1024 * 1024  # 1 MB
@@ -80,17 +80,35 @@ def require_dashboard_key(
         raise HTTPException(status_code=401, detail="Invalid or missing dashboard key")
 
 
-def require_site_key(
+def require_watchman_or_site_key(
+    x_watchman_key: str | None = Header(default=None, alias="X-Watchman-Key"),
     x_site_key: str | None = Header(default=None, alias="X-Site-Key"),
     db: Session = Depends(get_db),
-) -> SiteKey:
-    if not x_site_key:
-        raise HTTPException(status_code=401, detail="Missing X-Site-Key")
-    key_hash = hashlib.sha256(x_site_key.encode("utf-8")).hexdigest()
-    record = db.scalar(select(SiteKey).where(SiteKey.key_hash == key_hash))
-    if record is None or record.revoked_at is not None:
-        raise HTTPException(status_code=401, detail="Invalid or revoked site key")
-    return record
+) -> str | None:
+    """Authenticate watchman via WATCHMAN_SERVICE_KEY (Option B), or deprecated X-Site-Key."""
+    if x_site_key and not x_watchman_key:
+        key_hash = hashlib.sha256(x_site_key.encode("utf-8")).hexdigest()
+        record = db.scalar(select(SiteKey).where(SiteKey.key_hash == key_hash))
+        if record is None or record.revoked_at is not None:
+            raise HTTPException(status_code=401, detail="Invalid or revoked site key")
+        return record.site_id
+
+    expected = os.environ.get("WATCHMAN_SERVICE_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="WATCHMAN_SERVICE_KEY is not configured")
+    if not x_watchman_key or not hmac.compare_digest(x_watchman_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Watchman-Key")
+    return None
+
+
+def require_internal_key(
+    x_internal_key: str | None = Header(default=None, alias="X-Internal-Key"),
+):
+    expected = os.environ.get("INTERNAL_API_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="INTERNAL_API_KEY is not configured")
+    if not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing X-Internal-Key")
 
 
 @app.get("/")
@@ -106,7 +124,7 @@ def health(db: Session = Depends(get_db)):
 
 def create_alert_record(payload: AlertCreate, db: Session) -> Alert:
     site = db.get(Site, payload.site_id)
-    if site is None:
+    if site is None or not site.active:
         raise HTTPException(status_code=422, detail="Unknown site_id")
 
     existing = db.get(Alert, payload.alert_id)
@@ -140,12 +158,61 @@ def create_alert_record(payload: AlertCreate, db: Session) -> Alert:
 )
 def create_alert(
     payload: AlertCreate,
-    site_key: SiteKey = Depends(require_site_key),
+    bound_site_id: str | None = Depends(require_watchman_or_site_key),
     db: Session = Depends(get_db),
 ):
-    if payload.site_id != site_key.site_id:
+    if bound_site_id is not None and payload.site_id != bound_site_id:
         raise HTTPException(status_code=401, detail="Site key does not match site_id")
     return create_alert_record(payload, db)
+
+
+@app.put("/internal/owners/{owner_id}", dependencies=[Depends(require_internal_key)])
+def upsert_internal_owner(owner_id: str, payload: dict | None = None, db: Session = Depends(get_db)):
+    existing = db.get(Owner, owner_id)
+    if existing is not None:
+        return {"owner_id": existing.owner_id, "status": "exists"}
+    name = (payload or {}).get("name") or owner_id
+    email = (payload or {}).get("email")
+    owner = Owner(owner_id=owner_id, name=str(name)[:100], email=email)
+    db.add(owner)
+    db.commit()
+    return {"owner_id": owner.owner_id, "status": "created"}
+
+
+@app.put("/internal/sites/{site_id}", dependencies=[Depends(require_internal_key)])
+def upsert_internal_site(site_id: str, payload: dict | None = None, db: Session = Depends(get_db)):
+    existing = db.get(Site, site_id)
+    if existing is not None:
+        return {"site_id": existing.site_id, "owner_id": existing.owner_id, "status": "exists"}
+    data = payload or {}
+    owner_id = data.get("owner_id")
+    if owner_id and db.get(Owner, owner_id) is None:
+        db.add(Owner(owner_id=owner_id, name=str(owner_id)[:100]))
+    site = Site(
+        site_id=site_id,
+        name=str(data.get("name") or site_id)[:150],
+        owner_id=owner_id,
+        active=True,
+    )
+    db.add(site)
+    db.commit()
+    return {"site_id": site.site_id, "owner_id": site.owner_id, "status": "created"}
+
+
+@app.delete("/internal/sites/{site_id}", dependencies=[Depends(require_internal_key)])
+def delete_internal_site(site_id: str, db: Session = Depends(get_db)):
+    site = db.get(Site, site_id)
+    if site is None:
+        return {"site_id": site_id, "status": "not_found"}
+    alert_count = db.scalar(select(func.count()).select_from(Alert).where(Alert.site_id == site_id)) or 0
+    if alert_count == 0:
+        db.query(SiteKey).filter(SiteKey.site_id == site_id).delete()
+        db.delete(site)
+        db.commit()
+        return {"site_id": site_id, "status": "deleted"}
+    site.active = False
+    db.commit()
+    return {"site_id": site_id, "status": "deactivated"}
 
 
 def list_alert_records(

@@ -98,3 +98,25 @@
 - **Cloud Redis ACLs:** Hosted cloud Redis providers may not support per-user ACLs (`build` / `nidams_api`); if unsupported, build log isolation is not enforced by Redis.
 - **Runtime logs ownership:** Until Phase 3 registers sites with `owner_id` in `detector-api`, `apps/api` (`GET /projects/:slug/runtime-logs`) is the sole ownership check for runtime logs.
 - **SQL Migration:** `db/migrations/002_deployment_logs_stream_id.sql` created (not executed; user to run in Supabase SQL Editor).
+
+---
+
+## Phase 3 Verification (`feat/p3-monitoring`)
+
+| Check / Suite | Command | Output Summary | Pass / Fail |
+|---|---|---|---|
+| `apps/build` | `npm test` (`node --test`) | Serial write queue preserves order across 3 interleaved chunks + Phase 1/2 suite | **10 passed, 0 failed** |
+| `apps/api` | `npm test` (`node --test`) | Headless background `consumeStreamOnce` + `(slug, stream_id)` dedupe, 503 detector outage, RunTask rollback `DELETE /internal/sites`, `GET /projects/:slug/alerts` 401/403/200 | **13 passed, 0 failed** |
+| `apps/edge-proxy` | `npm test` (`node --test`) | Clean URLs & `security:requests` emission | **6 passed, 0 failed** |
+| `services/watchman` | `pytest tests -v` | `X-Watchman-Key`, `security:unregistered` quarantine + ack, dynamic site without restart, pending replay, fallback/circuit-breaker | **17 passed, 0 failed** |
+| `services/detector-api` | `pytest tests/test_runtime_logs.py tests/test_p3_monitoring.py -v` | `WATCHMAN_SERVICE_KEY` (503/401/201), `INTERNAL_API_KEY` (401), `GET /runtime-logs` (401/503/200) | **8 passed, 0 failed** |
+| `docker-compose config` | `docker-compose config --quiet` | Validated with `WATCHMAN_SERVICE_KEY` & `INTERNAL_API_KEY` | **Passed (exit 0)** |
+| `services/detector-api` (`test_detector_api.py`) | `pytest tests/test_detector_api.py` | Full Postgres DB integration tests | **NOT RUN** (`DATABASE_URL` not configured for local PostgreSQL 18) |
+| `acl-check.sh` & `test-stream-reconnect.js` | — | Live Redis ACL & 200-line reconnect test | **NOT RUN** (no local Redis / WSL bash running) |
+| Step 5 (5-run detection timing & live E2E `A1`–`A7`) | — | Median & p95 attack-to-alert latency over 5 runs | **NOT RUN** (requires running Docker Compose stack, Supabase migration `003`, & AWS ECS/S3) |
+
+### Phase 3 Limitations & Notes
+- **Option B risk (`docs/architecture.md`):** `WATCHMAN_SERVICE_KEY` is a single internal credential; a compromised watchman could post alerts for any `site_id`.
+- **Operator view & detector-level limitation:** `SecurityOverview` and `detector-api` `GET /alerts` still use `DASHBOARD_API_KEY` (single-operator view). User-facing owner isolation is enforced by `apps/api` (`GET /projects/:slug/alerts` and `GET /projects/:slug/runtime-logs`).
+- **Deprecated `X-Site-Key`:** Retained on `POST /alerts` for legacy CLI compatibility only (deprecated in favor of `X-Watchman-Key`).
+- **SQL Migration:** `db/migrations/003_deployment_logs_slug_stream_unique.sql` created (not executed).
