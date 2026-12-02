@@ -1,0 +1,146 @@
+=== 1. apps/api npm test ===
+
+> api-server@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: A-9/B-1: POST /project returns 401 without token
+ok 1 - A-9/B-1: POST /project returns 401 without token
+# Subtest: A-9/B-1: POST /project returns 401 with invalid token
+ok 2 - A-9/B-1: POST /project returns 401 with invalid token
+# Subtest: B-1: POST /project returns 400 for bad gitURL
+ok 3 - B-1: POST /project returns 400 for bad gitURL
+# Subtest: B-1: POST /project returns 400 for bad slug
+ok 4 - B-1: POST /project returns 400 for bad slug
+# Subtest: B-1: POST /project returns 200 on success and registers site
+ok 5 - B-1: POST /project returns 200 on success and registers site
+# Subtest: Step 2.3: POST /project returns 503 on detector outage and creates no ECS task
+ok 6 - Step 2.3: POST /project returns 503 on detector outage and creates no ECS task
+# Subtest: B-1: POST /project returns 409 for duplicate slug
+ok 7 - B-1: POST /project returns 409 for duplicate slug
+# Subtest: A-9/B-1: POST /project returns 502, sets failed, and deletes site when RunTask fails
+ok 8 - A-9/B-1: POST /project returns 502, sets failed, and deletes site when RunTask fails
+# Subtest: A-9/B-1: socket subscribe refused for another user slug
+ok 9 - A-9/B-1: socket subscribe refused for another user slug
+# Subtest: Step 0.1/0.2: background log consumer persists logs and updates status with no socket connected
+ok 10 - Step 0.1/0.2: background log consumer persists logs and updates status with no socket connected
+# Subtest: Phase 2: socket backlog-then-live and reconnect with lastId avoids duplicates/gaps
+ok 11 - Phase 2: socket backlog-then-live and reconnect with lastId avoids duplicates/gaps
+# Subtest: Phase 2: GET /projects/:slug/runtime-logs enforces 401, 403 non-owner, and 200 owner
+ok 12 - Phase 2: GET /projects/:slug/runtime-logs enforces 401, 403 non-owner, and 200 owner
+# Subtest: Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 owner
+ok 13 - Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 owner
+# Subtest: Step 0.2/0.3: Supabase write failure does not XACK; restart replays pending with 0 before >
+ok 14 - Step 0.2/0.3: Supabase write failure does not XACK; restart replays pending with 0 before >
+# Subtest: Step 0.4 & 1.3: port 8080 agreement and reserved labels match between api and edge-proxy
+ok 15 - Step 0.4 & 1.3: port 8080 agreement and reserved labels match between api and edge-proxy
+# Subtest: Step 1.3/1.4: POST /project rejects reserved slugs with 400 and builds URL from APP_DOMAIN_SUFFIX
+ok 16 - Step 1.3/1.4: POST /project rejects reserved slugs with 400 and builds URL from APP_DOMAIN_SUFFIX
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1469.1202
+
+=== 2. apps/edge-proxy npm test ===
+
+> edge-proxy@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+ok 1 - D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+# Subtest: D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+ok 2 - D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+# Subtest: D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+ok 3 - D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+# Subtest: D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+ok 4 - D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+# Subtest: Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+ok 5 - Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+# Subtest: B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+ok 6 - B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404
+# Subtest: Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label (www) with 404 and NO stream event
+ok 7 - Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label (www) with 404 and NO stream event
+# Subtest: Step 3.2: createRedisOptions enables TLS for rediss:// and leaves plain redis:// without TLS
+ok 8 - Step 3.2: createRedisOptions enables TLS for rediss:// and leaves plain redis:// without TLS
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 551.2517
+
+=== 3. apps/build npm test ===
+
+> build-server@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: C-05: rediss:// URL enables TLS options
+ok 1 - C-05: rediss:// URL enables TLS options
+# Subtest: C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+ok 2 - C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+# Subtest: Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+ok 3 - Phase 1: detects lockfiles (npm, pnpm, yarn) and falls back with warning when missing
+# Subtest: Phase 1: plain HTML repo without package.json or build script is detected as static
+ok 4 - Phase 1: plain HTML repo without package.json or build script is detected as static
+# Subtest: Phase 1: Next.js static export passes and SSR without export fails clearly
+ok 5 - Phase 1: Next.js static export passes and SSR without export fails clearly
+# Subtest: Phase 1: output directory detection order (override -> dist -> build -> out)
+ok 6 - Phase 1: output directory detection order (override -> dist -> build -> out)
+# Subtest: Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+ok 7 - Phase 1: lifecycle scripts allowlist & per-step timeout reporting
+# Subtest: Phase 1 defect fix: plain static repo excludes .env, .npmrc, *.pem, package.json, node_modules
+ok 8 - Phase 1 defect fix: plain static repo excludes .env, .npmrc, *.pem, package.json, node_modules
+# Subtest: Phase 2: stream logger writes lines in order, retries 3 times, and fails on status line failure
+ok 9 - Phase 2: stream logger writes lines in order, retries 3 times, and fails on status line failure
+# Subtest: Step 0.3: serial write queue preserves exact order across 3 interleaved chunks
+ok 10 - Step 0.3: serial write queue preserves exact order across 3 interleaved chunks
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1084.6774
+
+=== 4. services/watchman pytest ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\watchman
+collected 17 items
+
+tests\test_watchman.py .................                                 [100%]
+
+============================= 17 passed in 6.20s ==============================
+
+=== 5. services/detector-api pytest (unit/p3) ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api
+plugins: anyio-4.16.0
+collected 8 items
+
+tests\test_runtime_logs.py ...                                           [ 37%]
+tests\test_p3_monitoring.py .....                                        [100%]
+
+======================== 8 passed, 3 warnings in 1.73s ========================
+
+=== 6. docker-compose config ===
+docker-compose --env-file .env.example config --quiet -> exit 0
+
+=== 7. NOT RUN (live environment required) ===
+- infra/redis/acl-check.sh (requires local Redis + bash/WSL)
+- services/detector-api/tests/test_detector_api.py (requires local Postgres 16 with DATABASE_URL)
+- Live browser check at http://<slug>.localhost:8080 (Docker Desktop daemon not running)
+- AWS Route 53, ACM, ALB/Fargate Step 3 deployment (requires explicit user approval)

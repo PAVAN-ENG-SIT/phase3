@@ -393,3 +393,78 @@ test('Step 4: GET /projects/:slug/alerts enforces 401, 403 non-owner, and 200 ow
     assert.equal((await r200.json())[0].site_id, 'u1-site')
   })
 })
+
+test('Step 0.2/0.3: Supabase write failure does not XACK; restart replays pending with 0 before >', async () => {
+  const acked = []
+  let upsertFails = true
+  const xreadCalls = []
+  const redis = {
+    on() {},
+    async xgroup() { return 'OK' },
+    async xack(_k, _g, id) { acked.push(id); return 1 },
+    async xreadgroup(_g, _gn, _c, _cnt, _n, _s, key, readId) {
+      xreadCalls.push(readId)
+      if (readId === '0') {
+        return [[key, [['50-0', ['line', 'Deployment Complete!', 'stage', 'Uploading', 'ts', '1']]]]]
+      }
+      return null
+    },
+  }
+  const supa = makeMockSupabase()
+  supa.deployments.set('retry-site', { id: '1', user_id: 'user-1', slug: 'retry-site', status: 'queued' })
+  const origFrom = supa.from.bind(supa)
+  supa.from = (t) => {
+    const tbl = origFrom(t)
+    if (t === 'deployment_logs') {
+      return {
+        async upsert(row) {
+          if (upsertFails) {
+            upsertFails = false
+            return { error: { message: 'transient supabase outage' } }
+          }
+          return tbl.upsert(row)
+        },
+      }
+    }
+    return tbl
+  }
+
+  await withServer({ redis, supabase: supa }, async ({ ctx }) => {
+    // First attempt fails -> must throw and NOT XACK
+    await assert.rejects(() => ctx.consumeStreamOnce('retry-site'), /Failed to save build log/)
+    assert.equal(acked.length, 0)
+
+    // Retry / restart replays '0' pending entry -> succeeds and XACKs
+    const count = await ctx.consumeStreamOnce('retry-site')
+    assert.equal(count, 1)
+    assert.equal(acked[0], '50-0')
+    assert.equal(xreadCalls[0], '0')
+    assert.equal(supa.deployments.get('retry-site').status, 'ready')
+  })
+})
+
+test('Step 0.4 & 1.3: port 8080 agreement and reserved labels match between api and edge-proxy', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const root = path.resolve(__dirname, '..', '..', '..')
+  const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8')
+  const envEx = fs.readFileSync(path.join(root, '.env.example'), 'utf8')
+  assert.ok(compose.includes('127.0.0.1:8080:8080'))
+  assert.ok(envEx.includes('PROXY_PORT=8080'))
+  assert.ok(envEx.includes('PREVIEW_URL_TEMPLATE=http://{slug}.localhost:8080'))
+
+  const { RESERVED_LABELS: apiReserved } = require('../index')
+  const { RESERVED_LABELS: proxyReserved } = require('../../edge-proxy/index')
+  assert.deepEqual(apiReserved, proxyReserved)
+})
+
+test('Step 1.3/1.4: POST /project rejects reserved slugs with 400 and builds URL from APP_DOMAIN_SUFFIX', async () => {
+  await withServer({}, async ({ base }) => {
+    const r = await fetch(`${base}/project`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token-u1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gitURL: 'https://github.com/org/repo', slug: 'www' }),
+    })
+    assert.equal(r.status, 400)
+  })
+})

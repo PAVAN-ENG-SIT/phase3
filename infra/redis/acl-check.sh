@@ -57,9 +57,13 @@ assert_allowed "build" "$REDIS_BUILD_PASSWORD" "build XADD logs:x" XADD logs:x "
 assert_denied  "build" "$REDIS_BUILD_PASSWORD" "build XREAD denied" XREAD STREAMS logs:x 0
 assert_denied  "build" "$REDIS_BUILD_PASSWORD" "build GET denied" GET logs:x
 
-# nidams_api (3 checks)
+# nidams_api (7 checks)
 assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XRANGE logs:x" XRANGE logs:x - + COUNT 1
 assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XREAD logs:x" XREAD COUNT 1 STREAMS logs:x 0
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api HKEYS deployments:owners" HKEYS deployments:owners
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XGROUP CREATE logs:x" XGROUP CREATE logs:x acl-api-group 0 MKSTREAM
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XREADGROUP logs:x" XREADGROUP GROUP acl-api-group acl-api-1 COUNT 1 STREAMS logs:x ">"
+assert_allowed "nidams_api" "$REDIS_API_PASSWORD" "api XACK logs:x" XACK logs:x acl-api-group 0-0
 assert_denied  "nidams_api" "$REDIS_API_PASSWORD" "api XADD logs:x denied" XADD logs:x "*" line "forbidden"
 
 echo "All $CHECKS Redis ACL checks passed."

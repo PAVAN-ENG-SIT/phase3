@@ -15,6 +15,7 @@
 | `REDIS_BUILD_PASSWORD` | `redis` (`aclfile`) | Yes | Password for `build` local Redis user. |
 | `REDIS_API_PASSWORD` | `redis` (`aclfile`) | Yes | Password for `nidams_api` local Redis user. |
 | `S3_OUTPUT_BASE_URL` | `edge-proxy` | Yes | `https://<bucket>.s3.<region>.amazonaws.com/__outputs` (no trailing slash). |
+| `APP_DOMAIN_SUFFIX` | `edge-proxy` | Optional | Defaults to `.localhost:8080`. |
 | `TRUST_PROXY` | `edge-proxy` | Optional | Comma-separated trusted proxy IPs for `X-Forwarded-For`. |
 | `REDIS_STREAM` | `watchman` | Optional | Defaults to `security:requests`. |
 | `REDIS_GROUP` | `watchman` | Optional | Defaults to `watchman-group`. |
@@ -44,6 +45,8 @@
 | `ECS_SECURITY_GROUPS` | `apps/api` | Yes | Comma-separated security group IDs. |
 | `WEB_ORIGIN` | `apps/api` | Optional | Defaults to `http://localhost:3000`. |
 | `PREVIEW_URL_TEMPLATE` | `apps/api` | Optional | Defaults to `http://{slug}.localhost:8080`. |
+| `APP_DOMAIN_SUFFIX` | `apps/api` | Optional | Defaults to `.localhost:8080`. |
+| `APP_URL_SCHEME` | `apps/api` | Optional | Defaults to `http`. |
 | `PORT` / `SOCKET_PORT` | `apps/api` | Optional | Defaults to `9000` / `9002`. |
 
 ## 3. AWS Task Definition (`apps/build`)

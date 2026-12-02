@@ -7,6 +7,7 @@ const https = require('https')
 const Redis = require('ioredis')
 
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const RESERVED_LABELS = ['www', 'api', 'app', 'apps', 'admin', 'mail', 'static', 'assets', '_']
 const TRAVERSAL_RE = /(\.\.|%2e)/i
 
 function parseTrustedProxies(raw) {
@@ -24,14 +25,30 @@ function getClientIp(req, trustedProxies) {
   return String(xff).split(',')[0].trim() || remote
 }
 
-function validateSubdomain(hostname) {
-  if (!hostname) return null
-  const host = hostname.split(':')[0].toLowerCase()
-  if (host === 'localhost' || net.isIP(host) !== 0) return null
-  const parts = host.split('.')
-  if (parts.length < 2) return null
-  const sub = parts[0]
-  return SUBDOMAIN_RE.test(sub) ? sub : null
+function validateSubdomain(hostname, domainSuffix = process.env.APP_DOMAIN_SUFFIX || '.localhost:8080') {
+  if (!hostname || !domainSuffix) return null
+  const rawLower = String(hostname).trim().toLowerCase()
+  const hostNoPort = rawLower.split(':')[0]
+  if (hostNoPort === 'localhost' || net.isIP(hostNoPort) !== 0) return null
+
+  const suffixLower = String(domainSuffix).trim().toLowerCase()
+  const candidate = suffixLower.includes(':') ? rawLower : hostNoPort
+  if (!candidate.endsWith(suffixLower)) return null
+
+  const label = candidate.slice(0, candidate.length - suffixLower.length)
+  if (!label || label.includes('.') || label.startsWith('.')) return null
+  if (RESERVED_LABELS.includes(label)) return null
+  return SUBDOMAIN_RE.test(label) ? label : null
+}
+
+function createRedisOptions(redisUrl) {
+  const base = { maxRetriesPerRequest: 1, enableOfflineQueue: false }
+  if (!redisUrl) return base
+  const parsed = new URL(redisUrl)
+  if (parsed.protocol === 'rediss:') {
+    return { ...base, tls: {} }
+  }
+  return base
 }
 
 function checkUpstreamExists(urlStr) {
@@ -69,17 +86,11 @@ function createEdgeProxyApp(options = {}) {
     console.warn(`[edge-proxy] Warning: S3_OUTPUT_BASE_URL (${s3BaseUrl}) should end with /__outputs`)
   }
 
+  const domainSuffix = options.appDomainSuffix ?? process.env.APP_DOMAIN_SUFFIX ?? '.localhost:8080'
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
   const redisClient = options.redisClient !== undefined
     ? options.redisClient
-    : (process.env.REDIS_PASSWORD ? new Redis({
-        host: process.env.REDIS_HOST || 'redis',
-        port: Number(process.env.REDIS_PORT || 6379),
-        username: process.env.REDIS_USERNAME || 'nidams_proxy',
-        password: process.env.REDIS_PASSWORD,
-        maxRetriesPerRequest: 1,
-        enableOfflineQueue: false
-      }) : null)
+    : (process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, createRedisOptions(process.env.REDIS_URL)) : null)
 
   let redisErrorCount = 0
   let lastRedisLogAt = 0
@@ -122,7 +133,7 @@ function createEdgeProxyApp(options = {}) {
 
   app.use(async (req, res) => {
     const startNs = process.hrtime.bigint()
-    const siteId = validateSubdomain(req.headers.host || req.hostname)
+    const siteId = validateSubdomain(req.headers.host || req.hostname, domainSuffix)
     const clientIp = getClientIp(req, trustedProxies)
     const parsed = sanitizePath(req.originalUrl || req.url)
 
@@ -139,7 +150,8 @@ function createEdgeProxyApp(options = {}) {
     }
 
     res.on('finish', () => {
-      if (!redisClient) return
+      // Do not write stream events for rejected/spoofed/reserved hosts
+      if (!redisClient || !siteId) return
       const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6
       const ua = String(req.headers['user-agent'] || '').slice(0, 200)
       const qLen = parsed ? parsed.queryLength : 0
@@ -152,7 +164,7 @@ function createEdgeProxyApp(options = {}) {
           '100000',
           '*',
           'ts', (Date.now() / 1000).toFixed(3),
-          'site_id', siteId || 'unknown',
+          'site_id', siteId,
           'ip', clientIp,
           'method', req.method,
           'path', reqPath,
@@ -209,4 +221,6 @@ module.exports = {
   sanitizePath,
   getClientIp,
   parseTrustedProxies,
+  createRedisOptions,
+  RESERVED_LABELS,
 }

@@ -30,7 +30,7 @@ services:
         user nidams_proxy on >$${REDIS_PROXY_PASSWORD} ~security:* -@all +ping +eval +evalsha +get +set +del +exists +expire +pexpire +pttl +ttl +incr +zadd +zcard +zcount +zrange +zrangebyscore +zremrangebyscore +xadd
         user nidams_watchman on >$${REDIS_WATCHMAN_PASSWORD} ~security:requests ~security:incidents ~security:unregistered -@all +ping +xreadgroup +xack +xgroup +xpending +xinfo +xlen +xrange +xadd
         user build on >$${REDIS_BUILD_PASSWORD} ~logs:* -@all +ping +xadd +expire
-        user nidams_api on >$${REDIS_API_PASSWORD} ~deployments:owners ~logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +xrange +xread +xlen
+        user nidams_api on >$${REDIS_API_PASSWORD} ~deployments:owners ~logs:* -@all +ping +hget +hset +hexists +hsetnx +hdel +hkeys +xrange +xread +xlen +xgroup +xreadgroup +xack
         EOF
         exec redis-server --aclfile /tmp/users.acl
     ports:
@@ -96,14 +96,16 @@ services:
       context: ./apps/edge-proxy
     environment:
       PROXY_PORT: 8080
+      APP_DOMAIN_SUFFIX: ${APP_DOMAIN_SUFFIX:-.localhost:8080}
       S3_OUTPUT_BASE_URL: ${S3_OUTPUT_BASE_URL:?set in .env}
+      REDIS_URL: redis://nidams_proxy:${REDIS_PROXY_PASSWORD:?set in .env}@redis:6379
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_USERNAME: nidams_proxy
       REDIS_PASSWORD: ${REDIS_PROXY_PASSWORD:?set in .env}
       TRUST_PROXY: ${TRUST_PROXY:-}
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       redis:
         condition: service_healthy

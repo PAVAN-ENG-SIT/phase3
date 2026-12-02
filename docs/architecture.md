@@ -38,3 +38,17 @@ flowchart LR
 - **Site-key model (Option B):** Watchman authenticates to `detector-api` `POST /alerts` with one internal service credential (`WATCHMAN_SERVICE_KEY` via `X-Watchman-Key`), compared with `hmac.compare_digest` (failing closed with `503` if unset). `detector-api` trusts `site_id` in the payload when `X-Watchman-Key` is valid. **Risk:** A compromised watchman process can write alerts for any `site_id`.
 - **Operator view limitation:** The Security Overview (`apps/security-dashboard`) uses the single-operator `DASHBOARD_API_KEY` (`X-Dashboard-Key`) and is not multi-tenant. Owner isolation applies to the user-facing platform API (`apps/api` `GET /projects/:slug/alerts` and `GET /projects/:slug/runtime-logs`), which verifies the Supabase JWT and `deployments.user_id` before calling `detector-api` server-side.
 - **Unknown site quarantine:** If `detector-api` rejects an alert with `422` (unknown `site_id`), Watchman logs one line with `site_id` and stream entry ID, writes the event to Redis Stream `security:unregistered`, and acknowledges (`XACK`) the original entry so it is never silently dropped.
+
+## Phase 4 Decisions (Public AWS Domain — Awaiting Approval)
+- **Proxy stays in request path:** `edge-proxy` runs as an ECS Fargate service behind an Application Load Balancer (HTTPS with ACM wildcard `*.apps.<domain>`). If CloudFront is added, its origin must be the ALB/proxy (not S3 directly), with HTML caching disabled so all visitor requests still emit `security:requests` events.
+- **S3 access:** S3 public-read policy remains restricted to `arn:aws:s3:::BUCKET/__outputs/*` (or private bucket with proxy IAM `s3:GetObject` if moved behind private VPC).
+- **Hosted Redis TLS & ACLs:** `edge-proxy` supports `rediss://` TLS (`createRedisOptions`) to write `security:requests` to hosted Redis while local `watchman` reads over TLS. **Risk:** If the hosted Redis provider does not support per-user ACLs, `nidams_proxy` and `nidams_watchman` isolation is not enforced by Redis.
+
+### Estimated Monthly AWS Cost (Before Deploying)
+| Resource | Est. Monthly Cost (USD) | Notes |
+|---|---|---|
+| Application Load Balancer (ALB) | ~$16–$20 / mo | Base LCU + hourly charge |
+| ECS Fargate (`edge-proxy`, 0.25 vCPU / 0.5 GB) | ~$9–$12 / mo | 1 running task |
+| Route 53 Hosted Zone + Domain | ~$0.50 / mo + ~$12–$15 / yr | `*.apps.<domain>` wildcard A/ALIAS |
+| ACM Wildcard Certificate | $0 | Free for ALB / CloudFront |
+| AWS Budget Alarm | $0 | Recommended threshold: $10–$30 / mo |

@@ -6,6 +6,7 @@ const Redis = require('ioredis')
 const { createClient } = require('@supabase/supabase-js')
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const RESERVED_LABELS = ['www', 'api', 'app', 'apps', 'admin', 'mail', 'static', 'assets', '_']
 const ALLOWED_GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org'])
 const TRAVERSAL_RE = /(\.\.|%2e)/i
 
@@ -67,7 +68,9 @@ function parseStreamFields(arr) {
 function createApiApp(options = {}) {
   const env = options.env || process.env
   const webOrigin = env.WEB_ORIGIN || 'http://localhost:3000'
-  const previewTemplate = env.PREVIEW_URL_TEMPLATE || 'http://{slug}.localhost:8080'
+  const appDomainSuffix = env.APP_DOMAIN_SUFFIX || '.localhost:8080'
+  const appScheme = env.APP_URL_SCHEME || (appDomainSuffix.includes('localhost') ? 'http' : 'https')
+  const previewTemplate = env.PREVIEW_URL_TEMPLATE || `${appScheme}://{slug}${appDomainSuffix}`
   const detectorApiUrl = (env.DETECTOR_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
   const internalKey = env.INTERNAL_API_KEY || ''
   const fetchImpl = options.fetchImpl || fetch
@@ -108,27 +111,63 @@ function createApiApp(options = {}) {
       )
 
     if (error) {
-      console.error('[api] Failed to save build log:', error.message)
-      return
+      throw new Error(`Failed to save build log: ${error.message}`)
     }
 
     const status = statusFromLog(logText)
     if (status) {
-      await supabase.from('deployments').update({ status }).eq('slug', slug)
+      const { error: statusErr } = await supabase
+        .from('deployments')
+        .update({ status })
+        .eq('slug', slug)
+      if (statusErr) {
+        throw new Error(`Failed to update deployment status: ${statusErr.message}`)
+      }
     }
   }
 
-  async function consumeStreamOnce(slug, group = 'api-log-consumer', consumer = 'api-1') {
+  const createdGroups = new Set()
+  const replayedPending = new Set()
+
+  async function ensureConsumerGroup(slug, group = 'api-log-consumer') {
     const streamKey = `logs:${slug}`
+    const cacheKey = `${streamKey}:${group}`
+    if (createdGroups.has(cacheKey)) return
     try {
       await redis.xgroup('CREATE', streamKey, group, '0', 'MKSTREAM')
     } catch (err) {
       if (!String(err?.message || '').includes('BUSYGROUP')) throw err
     }
+    createdGroups.add(cacheKey)
+  }
 
-    const resp = await redis.xreadgroup('GROUP', group, consumer, 'COUNT', 200, 'STREAMS', streamKey, '>')
-    if (!resp) return 0
+  async function consumeStreamOnce(slug, group = 'api-log-consumer', consumer = 'api-1') {
+    const streamKey = `logs:${slug}`
+    await ensureConsumerGroup(slug, group)
+
+    const replayKey = `${streamKey}:${group}:${consumer}`
     let processed = 0
+
+    // Replay pending entries ('0') first on startup before reading new ones ('>')
+    const readId = replayedPending.has(replayKey) ? '>' : '0'
+    const resp = await redis.xreadgroup('GROUP', group, consumer, 'COUNT', 200, 'STREAMS', streamKey, readId)
+    if (!resp || resp.length === 0 || !resp[0]?.[1]?.length) {
+      if (readId === '0') {
+        replayedPending.add(replayKey)
+        const newResp = await redis.xreadgroup('GROUP', group, consumer, 'COUNT', 200, 'STREAMS', streamKey, '>')
+        if (!newResp) return 0
+        for (const [, entries] of newResp) {
+          for (const [entryId, rawFields] of entries) {
+            const fields = parseStreamFields(rawFields)
+            await saveStreamEntry(slug, entryId, fields)
+            await redis.xack(streamKey, group, entryId)
+            processed += 1
+          }
+        }
+      }
+      return processed
+    }
+
     for (const [, entries] of resp) {
       for (const [entryId, rawFields] of entries) {
         const fields = parseStreamFields(rawFields)
@@ -372,8 +411,13 @@ function createApiApp(options = {}) {
 
     let projectSlug
     if (slug !== undefined && slug !== null && slug !== '') {
-      if (typeof slug !== 'string' || !SLUG_RE.test(slug)) {
-        return res.status(400).json({ error: 'Invalid slug' })
+      if (
+        typeof slug !== 'string' ||
+        slug.startsWith('.') ||
+        RESERVED_LABELS.includes(slug) ||
+        !SLUG_RE.test(slug)
+      ) {
+        return res.status(400).json({ error: 'Invalid or reserved slug' })
       }
       projectSlug = slug
     } else {
@@ -432,6 +476,7 @@ function createApiApp(options = {}) {
 
     try {
       await redis.hset('deployments:owners', projectSlug, user.id)
+      await ensureConsumerGroup(projectSlug)
     } catch (err) {
       console.error('[api] Redis cache error:', err?.message || err)
     }
@@ -508,4 +553,5 @@ module.exports = {
   statusFromLog,
   parseStreamFields,
   SLUG_RE,
+  RESERVED_LABELS,
 }

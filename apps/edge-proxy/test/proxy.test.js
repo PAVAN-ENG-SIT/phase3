@@ -12,7 +12,7 @@ const {
 
 test('D-03: validateSubdomain allows valid slugs and rejects localhost/IPs', () => {
   assert.equal(validateSubdomain('my-site1.localhost:8080'), 'my-site1')
-  assert.equal(validateSubdomain('a.example.com'), 'a')
+  assert.equal(validateSubdomain('a.apps.example.com', '.apps.example.com'), 'a')
   assert.equal(validateSubdomain('localhost:8080'), null)
   assert.equal(validateSubdomain('127.0.0.1:8080'), null)
   assert.equal(validateSubdomain('..bad.localhost'), null)
@@ -188,4 +188,47 @@ test('B-2: clean URL /about maps to /about/index.html or /about.html if present,
     server.close()
     origin.close()
   }
+})
+
+test('Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label (www) with 404 and NO stream event', async () => {
+  const xaddCalls = []
+  const mockRedis = {
+    on() {},
+    async xadd(...args) { xaddCalls.push(args) },
+  }
+  const { app } = createEdgeProxyApp({
+    s3OutputBaseUrl: 'http://127.0.0.1:9999/__outputs',
+    appDomainSuffix: '.localhost:8080',
+    redisClient: mockRedis,
+  })
+  const server = http.createServer(app)
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const { port } = server.address()
+
+  const reqHost = (host) => new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: '/', method: 'GET', headers: { Host: host } }, (res) => {
+      res.resume()
+      res.on('end', () => resolve(res.statusCode))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+
+  try {
+    assert.equal(await reqHost('demo.evil.com'), 404)
+    assert.equal(await reqHost('www.localhost:8080'), 404)
+    assert.equal(await reqHost('.hidden.localhost:8080'), 404)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(xaddCalls.length, 0)
+  } finally {
+    server.close()
+  }
+})
+
+test('Step 3.2: createRedisOptions enables TLS for rediss:// and leaves plain redis:// without TLS', () => {
+  const { createRedisOptions } = require('../index')
+  const plain = createRedisOptions('redis://nidams_proxy:p@localhost:6379')
+  const tls = createRedisOptions('rediss://nidams_proxy:p@cloud.example.com:6379')
+  assert.equal(plain.tls, undefined)
+  assert.deepEqual(tls.tls, {})
 })

@@ -120,3 +120,29 @@
 - **Operator view & detector-level limitation:** `SecurityOverview` and `detector-api` `GET /alerts` still use `DASHBOARD_API_KEY` (single-operator view). User-facing owner isolation is enforced by `apps/api` (`GET /projects/:slug/alerts` and `GET /projects/:slug/runtime-logs`).
 - **Deprecated `X-Site-Key`:** Retained on `POST /alerts` for legacy CLI compatibility only (deprecated in favor of `X-Watchman-Key`).
 - **SQL Migration:** `db/migrations/003_deployment_logs_slug_stream_unique.sql` created (not executed).
+
+---
+
+## Phase 4 Verification (feat/p4-domains)
+
+**Evidence file:** `docs/evidence/phase3-tests-2026-12-02.txt`
+
+| Check / Suite | Command | Output Summary | Pass / Fail |
+|---|---|---|---|
+| `apps/api` | `npm test` (`node --test`) | Phase 3 blockers (retry without `XACK`, pending `0` replay, port `8080` agreement) + `RESERVED_LABELS` & `APP_DOMAIN_SUFFIX` URL builder | **16 passed, 0 failed** |
+| `apps/edge-proxy` | `npm test` (`node --test`) | `validateSubdomain` (`APP_DOMAIN_SUFFIX`, `RESERVED_LABELS`, dot-prefix), `404` skips `XADD`, `createRedisOptions` (`rediss://` TLS) | **8 passed, 0 failed** |
+| `apps/build` | `npm test` (`node --test`) | Phase 1/2/3 build & stream logger suite | **10 passed, 0 failed** |
+| `services/watchman` | `.venv\Scripts\python.exe -m pytest tests` | Rule/ML scoring, `security:unregistered` quarantine, pending replay, circuit breaker | **17 passed, 0 failed** |
+| `services/detector-api` | `.venv\Scripts\python.exe -m pytest tests/test_runtime_logs.py tests/test_p3_monitoring.py` | `WATCHMAN_SERVICE_KEY`, `INTERNAL_API_KEY`, `GET /runtime-logs` | **8 passed, 0 failed** |
+| `docker-compose config` | `docker-compose --env-file .env.example config --quiet` | Validated `127.0.0.1:8080:8080`, `APP_DOMAIN_SUFFIX`, `REDIS_URL`, and `nidams_api` consumer ACLs | **Passed (exit 0)** |
+| `infra/redis/acl-check.sh` | — | Live Redis ACL checks (19 checks incl. `nidams_api` `HKEYS`, `XGROUP`, `XREADGROUP`, `XACK`) | **NOT RUN** (no local Redis / WSL bash running) |
+| `services/detector-api/tests/test_detector_api.py` | — | Full Postgres 16 DB integration suite | **NOT RUN** (`DATABASE_URL` not configured for local Postgres 16) |
+| Local domain live test (`http://<slug>.localhost:8080`) | — | Live browser/curl check against local `edge-proxy` | **NOT RUN** (Docker Desktop daemon not running) |
+| Step 3 AWS Deployment (Route 53, ACM, ALB/Fargate) | — | Wildcard DNS, ACM cert, HTTPS ALB -> `edge-proxy` | **NOT RUN** (awaiting explicit user approval after cost review) |
+
+### Phase 4 Cost Estimate (AWS Step 3 — Awaiting Approval)
+- **Route 53 Hosted Zone:** ~\$0.50/month (+ ~\$0.40 per million queries)
+- **ACM Wildcard Certificate (`*.apps.<domain>`):** \$0.00 (free for ALB/CloudFront)
+- **Application Load Balancer (ALB):** ~\$16.20/month base (+ LCU usage)
+- **ECS Fargate (`edge-proxy`, 0.25 vCPU / 0.5 GB, 24/7):** ~\$8.90/month
+- **Estimated Total (excluding optional CloudFront/hosted Redis):** ~\$25–\$30/month
