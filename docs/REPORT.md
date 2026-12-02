@@ -65,3 +65,13 @@
 
 ### Follow-Up (Deferred per Section 2)
 - Header `"Connected"` pill in `SecurityOverview.jsx` currently displays `"Connected"` even when no `X-Dashboard-Key` has been entered (`!dashboardKey`); left untouched per Section 2 preservation rule.
+
+---
+
+## Phase 1 Verification (`feat/p1-dynamic-static`)
+
+- **Decisions Confirmed:** Option B (Phase 3 internal watchman credential), `<slug>.localhost:8080`, SSR out of scope until Phase 5, Demo UI = `apps/security-dashboard` Deployments page.
+- **`apps/build` (`npm test` -> `node --test`):** **7 passed, 0 failed** (`C-05`, `C-01/02/03`, lockfile detection `npm`/`pnpm`/`yarn` + no-lockfile fallback warning, plain HTML static repo, Next.js `output: 'export'` vs SSR rejection, output dir order `override -> dist -> build -> out`, `--ignore-scripts` allowlist + per-step timeout).
+- **`apps/edge-proxy` (`npm test` -> `node --test`):** **6 passed, 0 failed** (includes clean URLs `/about` -> `/about.html` and `/docs` -> `/docs/index.html` -> `200`, missing -> `404`).
+- **Docs:** Added [docs/BUILD_SECURITY.md](BUILD_SECURITY.md).
+- **Live AWS ECS/S3 Demo Repo Deploys (plain HTML, Vite React, Vite Vue, Next.js static export, invalid repo):** **NOT RUN** — requires Docker Desktop, ECR push, AWS ECS Fargate, and S3 bucket.

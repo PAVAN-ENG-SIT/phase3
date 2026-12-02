@@ -1,0 +1,235 @@
+﻿=== git log -1 ===
+commit 49e77acbef95fd66a305a83c46d6ff27f8ae7025
+Author: PAVAN-ENG-SIT <valupadasu.pavanteja@gmail.com>
+Date:   Wed Dec 2 17:19:10 2026 +0530
+
+    tested the project added deployments page
+=== git status ===
+=== 1. apps/api npm test ===
+
+> api-server@1.0.0 test
+> node --test
+
+TAP version 13
+# ⚠️  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715
+# Subtest: A-9/B-1: POST /project returns 401 without token
+ok 1 - A-9/B-1: POST /project returns 401 without token
+  ---
+  duration_ms: 195.4281
+  ...
+# Subtest: A-9/B-1: POST /project returns 401 with invalid token
+ok 2 - A-9/B-1: POST /project returns 401 with invalid token
+  ---
+  duration_ms: 15.4905
+  ...
+# Subtest: B-1: POST /project returns 400 for bad gitURL
+ok 3 - B-1: POST /project returns 400 for bad gitURL
+  ---
+  duration_ms: 11.1682
+  ...
+# Subtest: B-1: POST /project returns 400 for bad slug
+ok 4 - B-1: POST /project returns 400 for bad slug
+  ---
+  duration_ms: 9.3064
+  ...
+# Subtest: B-1: POST /project returns 200 on success and creates queued deployment
+ok 5 - B-1: POST /project returns 200 on success and creates queued deployment
+  ---
+  duration_ms: 14.4134
+  ...
+# Subtest: B-1: POST /project returns 409 for duplicate slug
+ok 6 - B-1: POST /project returns 409 for duplicate slug
+  ---
+  duration_ms: 16.18
+  ...
+# [api] ECS RunTask failed: ECS secret failure
+# Subtest: A-9/B-1: POST /project returns 502 and sets deployment status failed when RunTask fails
+ok 7 - A-9/B-1: POST /project returns 502 and sets deployment status failed when RunTask fails
+  ---
+  duration_ms: 14.4161
+  ...
+# Subtest: A-9/B-1: socket subscribe refused for another user slug
+ok 8 - A-9/B-1: socket subscribe refused for another user slug
+  ---
+  duration_ms: 38.4911
+  ...
+# Subtest: A-9: saveLog inserts deployment_logs row and updates status to ready or failed
+ok 9 - A-9: saveLog inserts deployment_logs row and updates status to ready or failed
+  ---
+  duration_ms: 5.3358
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9282.0154
+=== 2. apps/edge-proxy npm test ===
+
+> edge-proxy@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+ok 1 - D-03: validateSubdomain allows valid slugs and rejects localhost/IPs
+  ---
+  duration_ms: 7.1182
+  ...
+# Subtest: D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+ok 2 - D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e
+  ---
+  duration_ms: 1.4421
+  ...
+# Subtest: D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+ok 3 - D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches
+  ---
+  duration_ms: 0.3603
+  ...
+# [edge-proxy] Redis error (count=1): simulated redis failure
+# Subtest: D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+ok 4 - D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking
+  ---
+  duration_ms: 67.1172
+  ...
+# Subtest: Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+ok 5 - Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body)
+  ---
+  duration_ms: 16.3972
+  ...
+# Subtest: B-2: clean URL /about maps to /about.html if present, else 404
+ok 6 - B-2: clean URL /about maps to /about.html if present, else 404
+  ---
+  duration_ms: 21.59
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3034.9315
+=== 3. apps/build npm test ===
+
+> build-server@1.0.0 test
+> node --test
+
+TAP version 13
+# Subtest: C-05: rediss:// URL enables TLS options
+ok 1 - C-05: rediss:// URL enables TLS options
+  ---
+  duration_ms: 2.2346
+  ...
+# Subtest: C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+ok 2 - C-01/C-02/C-03: validateBuildConfig requires S3_BUCKET, AWS_REGION, valid slug & https URL
+  ---
+  duration_ms: 1.3047
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3496.3173
+=== 4. apps/security-dashboard npm run build ===
+
+> nidams-frontend@0.0.0 build
+> vite build
+
+[36mvite v8.3.5 [32mbuilding client environment for production...[36m[39m
+transforming...
+✓ 2583 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.47 kB │ gzip:   0.30 kB
+dist/assets/index-C5geZEtz.css   16.83 kB │ gzip:   4.42 kB
+dist/assets/index-zvVxNa2D.js   666.25 kB │ gzip: 197.99 kB
+
+[33m[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 7.90s[39m
+[33m[33m[PLUGIN_TIMINGS] [0mJavaScript callbacks ran for 3.3s of this 7.7s build (42%).
+The slowest callbacks, timed inside each callback (the wait before a callback starts is excluded, the time it awaits is included):
+  - plugin vite:css transform (25%, 1.9s, 2 calls)
+Additional callback time came from callbacks under 1s.
+See https://rolldown.rs/reference/InputOptions.checks#bundlertimings for more details.
+[39m
+=== 5. services/watchman pytest ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\watchman\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3
+collecting ... collected 15 items
+
+services/watchman/tests/test_watchman.py::test_map_proxy_event PASSED    [  6%]
+services/watchman/tests/test_watchman.py::test_rule_alert_from_fixed_batch PASSED [ 13%]
+services/watchman/tests/test_watchman.py::test_ml_score_in_zero_one_range PASSED [ 20%]
+services/watchman/tests/test_watchman.py::test_malformed_event_counted_and_acked PASSED [ 26%]
+services/watchman/tests/test_watchman.py::test_409_counted_as_success_and_acked PASSED [ 33%]
+services/watchman/tests/test_watchman.py::test_5xx_keeps_events_pending PASSED [ 40%]
+services/watchman/tests/test_watchman.py::test_422_dropped_and_acked PASSED [ 46%]
+services/watchman/tests/test_watchman.py::test_timeout_keeps_events_pending PASSED [ 53%]
+services/watchman/tests/test_watchman.py::test_restart_replays_pending_events PASSED [ 60%]
+services/watchman/tests/test_watchman.py::test_missing_model_fallback_produces_rules_alerts PASSED [ 66%]
+services/watchman/tests/test_watchman.py::test_corrupt_model_does_not_crash PASSED [ 73%]
+services/watchman/tests/test_watchman.py::test_rule_alert_not_removed_when_ml_finds_nothing PASSED [ 80%]
+services/watchman/tests/test_watchman.py::test_ml_circuit_breaker_opens_after_5_errors_and_retries PASSED [ 86%]
+services/watchman/tests/test_watchman.py::test_circuit_breaker_retries_after_5_minutes PASSED [ 93%]
+services/watchman/tests/test_watchman.py::test_heartbeat_sent_every_15_seconds PASSED [100%]
+
+============================= 15 passed in 17.35s =============================
+=== 6. services/detector-api pytest ===
+============================= test session starts =============================
+platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3
+plugins: anyio-4.16.0
+collecting ... collected 3 items / 1 error
+
+=================================== ERRORS ====================================
+______ ERROR collecting services/detector-api/tests/test_detector_api.py ______
+services\detector-api\tests\test_detector_api.py:12: in <module>
+    from database import SessionLocal  # noqa: E402
+services\detector-api\database.py:10: in <module>
+    DATABASE_URL = os.environ["DATABASE_URL"]
+<frozen os>:717: in __getitem__
+    ???
+E   KeyError: 'DATABASE_URL'
+============================== warnings summary ===============================
+services\detector-api\.venv\Lib\site-packages\fastapi\testclient.py:1
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+services\detector-api\main.py:65
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\main.py:65: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+services\detector-api\.venv\Lib\site-packages\fastapi\applications.py:4745
+  D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Lib\site-packages\fastapi\applications.py:4745: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+ERROR services/detector-api/tests/test_detector_api.py - KeyError: 'DATABASE_...
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+======================== 3 warnings, 1 error in 4.36s =========================

@@ -179,12 +179,15 @@ function createEdgeProxyApp(options = {}) {
 
     req._siteId = siteId
     if (parsed.needsCleanCheck) {
-      const cleanPath = `${parsed.pathOnly}.html`
-      const exists = await checkUpstreamExists(`${s3Origin}${s3BasePath}/${siteId}${cleanPath}`)
-      if (!exists) {
+      const indexClean = `${parsed.pathOnly}/index.html`
+      const htmlClean = `${parsed.pathOnly}.html`
+      if (await checkUpstreamExists(`${s3Origin}${s3BasePath}/${siteId}${indexClean}`)) {
+        req._mappedPath = indexClean
+      } else if (await checkUpstreamExists(`${s3Origin}${s3BasePath}/${siteId}${htmlClean}`)) {
+        req._mappedPath = htmlClean
+      } else {
         return res.status(404).json({ error: 'Not found' })
       }
-      req._mappedPath = cleanPath
     } else {
       req._mappedPath = parsed.mappedPath
     }

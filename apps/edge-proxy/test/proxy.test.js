@@ -134,11 +134,16 @@ test('Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/ind
   }
 })
 
-test('B-2: clean URL /about maps to /about.html if present, else 404', async () => {
+test('B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404', async () => {
   const origin = http.createServer((req, res) => {
     if (req.url === '/__outputs/shop1/about.html') {
       res.writeHead(200, { 'Content-Type': 'text/html' })
       res.end('<h1>About Page</h1>')
+      return
+    }
+    if (req.url === '/__outputs/shop1/docs/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<h1>Docs Index</h1>')
       return
     }
     res.writeHead(404)
@@ -172,6 +177,10 @@ test('B-2: clean URL /about maps to /about.html if present, else 404', async () 
     const hit = await get('/about')
     assert.equal(hit.status, 200)
     assert.equal(hit.body, '<h1>About Page</h1>')
+
+    const dirHit = await get('/docs')
+    assert.equal(dirHit.status, 200)
+    assert.equal(dirHit.body, '<h1>Docs Index</h1>')
 
     const miss = await get('/missing-page')
     assert.equal(miss.status, 404)
