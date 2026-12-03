@@ -51,6 +51,33 @@ function createRedisOptions(redisUrl) {
   return base
 }
 
+function buildRedisConfig(env = process.env) {
+  if (env.REDIS_URL) {
+    return { type: 'url', url: env.REDIS_URL, options: createRedisOptions(env.REDIS_URL) }
+  }
+  if (env.REDIS_HOST) {
+    const opts = {
+      host: env.REDIS_HOST,
+      port: Number(env.REDIS_PORT || 6379),
+      username: env.REDIS_USERNAME || undefined,
+      password: env.REDIS_PASSWORD || undefined,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+    }
+    if (String(env.REDIS_TLS || '').toLowerCase() === 'true') {
+      opts.tls = {}
+    }
+    return { type: 'params', options: opts }
+  }
+  return null
+}
+
+function createRedisClient(env = process.env, RedisCtor = Redis) {
+  const cfg = buildRedisConfig(env)
+  if (!cfg) return null
+  return cfg.type === 'url' ? new RedisCtor(cfg.url, cfg.options) : new RedisCtor(cfg.options)
+}
+
 function checkUpstreamExists(urlStr) {
   return new Promise((resolve) => {
     const mod = urlStr.startsWith('https:') ? https : http
@@ -88,9 +115,14 @@ function createEdgeProxyApp(options = {}) {
 
   const domainSuffix = options.appDomainSuffix ?? process.env.APP_DOMAIN_SUFFIX ?? '.localhost:8080'
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
+  const telemetryEnabled = options.telemetryEnabled ?? (process.env.TELEMETRY_ENABLED !== 'false')
   const redisClient = options.redisClient !== undefined
     ? options.redisClient
-    : (process.env.REDIS_URL ? new Redis(process.env.REDIS_URL, createRedisOptions(process.env.REDIS_URL)) : null)
+    : createRedisClient(options.env ?? process.env, options.RedisCtor ?? Redis)
+
+  if (options.redisClient === undefined && telemetryEnabled && !redisClient) {
+    throw new Error('Redis telemetry is enabled but neither REDIS_URL nor REDIS_HOST is configured')
+  }
 
   let redisErrorCount = 0
   let lastRedisLogAt = 0
@@ -222,5 +254,7 @@ module.exports = {
   getClientIp,
   parseTrustedProxies,
   createRedisOptions,
+  buildRedisConfig,
+  createRedisClient,
   RESERVED_LABELS,
 }

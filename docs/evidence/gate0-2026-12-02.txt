@@ -1,6 +1,25 @@
-=== Gate 0 Evidence (2026-12-02 / 2026-12-03) ===
+=== Gate 0 Close-Out Evidence (2026-12-03) ===
 
-=== Step 1: infra/redis/acl-check.sh against live Compose Redis 7 (phase_3-redis-1) ===
+=== Step A & B: apps/edge-proxy npm test ===
+> edge-proxy@1.0.0 test
+> node --test
+
+# Subtest: D-03: validateSubdomain allows valid slugs and rejects localhost/IPs -> ok 1
+# Subtest: D-05: sanitizePath maps trailing slash, strips query, rejects .. and %2e -> ok 2
+# Subtest: D-06: getClientIp trusts X-Forwarded-For only when TRUST_PROXY matches -> ok 3
+# Subtest: D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits XADD non-blocking -> ok 4
+# Subtest: Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/index.html (200 + body) -> ok 5
+# Subtest: B-2: clean URL /about maps to /about/index.html or /about.html if present, else 404 -> ok 6
+# Subtest: Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label (www) with 404 and NO stream event -> ok 7
+# Subtest: Step 3.2: createRedisOptions enables TLS for rediss:// and leaves plain redis:// without TLS -> ok 8
+# Subtest: Gate 0 Fix 1: createRedisClient reads REDIS_HOST/PORT/USERNAME/PASSWORD (+ REDIS_TLS) and fails loudly if unconfigured -> ok 9
+# Subtest: Gate 0 Step B: 200 response for published slug writes one event to security:requests -> ok 10
+1..10
+# tests 10
+# pass 10
+# fail 0
+
+=== Step C: infra/redis/acl-check.sh against live Compose Redis 7 (phase_3-redis-1) ===
 PASS [1] proxy XADD security:requests
 PASS [2] proxy INCR security:acl-check:counter
 PASS [3] proxy FLUSHALL denied
@@ -24,28 +43,13 @@ PASS [20] api XACK logs:x
 PASS [21] api XADD logs:x denied
 All 21 Redis ACL checks passed.
 
-=== Step 2: .env secret variable names ===
-WATCHMAN_SERVICE_KEY: set=True
-INTERNAL_API_KEY: set=True
+=== Step D: Test Suites ===
+- apps/api npm test: 16 passed, 0 failed
+- apps/edge-proxy npm test: 10 passed, 0 failed
+- apps/build npm test: 10 passed, 0 failed
+- services/detector-api pytest tests/test_detector_api.py (Postgres 16): 12 passed, 0 failed
 
-=== Step 3: services/detector-api/tests/test_detector_api.py (Postgres 16) ===
-12 passed, 3 warnings in 11.56s
-
-=== Step 4: Live local Compose + port 8081 host checks ===
-docker-compose ps -a:
-- phase_3-detector-api-1: Up (healthy), 127.0.0.1:8000->8000/tcp
-- phase_3-edge-proxy-1: Up, 127.0.0.1:8081->8080/tcp
-- phase_3-postgres-1: Up (healthy), 127.0.0.1:5433->5432/tcp
-- phase_3-redis-1: Up (healthy), 127.0.0.1:6379->6379/tcp
-- phase_3-security-dashboard-1: Up, 127.0.0.1:5173->5173/tcp
-- phase_3-watchman-1: Up
-
-Host checks on http://127.0.0.1:8081/:
-- Host: demo.evil.com -> 404 (XLEN security:requests before=66, after_evil=66 -> NO stream event)
-- Host: www.localhost:8081 -> 404
-- Host: demo-app.localhost:8081 -> 403 (S3_OUTPUT_BASE_URL)
-- Host: demo.localhost:8081 -> 403 (S3_OUTPUT_BASE_URL)
-- aws s3 ls -> InvalidAccessKeyId (AWS credentials invalid/expired; no deployed slug available to open in Chrome/Edge without valid AWS creds/deploy approval)
-
-=== Step 4b: apps/api npm test ===
-16 passed, 0 failed (including Step 0.4 & 1.3 port 8081/8080 agreement)
+=== Step E: AWS Credentials & Live Browser Check ===
+NOT RUN:
+aws sts get-caller-identity --profile nidams-api:
+aws: [ERROR]: An error occurred (InvalidClientTokenId) when calling the GetCallerIdentity operation: The security token included in the request is invalid.

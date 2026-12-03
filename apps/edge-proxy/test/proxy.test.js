@@ -232,3 +232,89 @@ test('Step 3.2: createRedisOptions enables TLS for rediss:// and leaves plain re
   assert.equal(plain.tls, undefined)
   assert.deepEqual(tls.tls, {})
 })
+
+test('Gate 0 Fix 1: createRedisClient reads REDIS_HOST/PORT/USERNAME/PASSWORD (+ REDIS_TLS) and fails loudly if unconfigured', () => {
+  const { createRedisClient } = require('../index')
+  let captured = null
+  class FakeRedis {
+    constructor(opts) {
+      captured = opts
+    }
+  }
+  const client = createRedisClient(
+    {
+      REDIS_HOST: 'redis',
+      REDIS_PORT: '6379',
+      REDIS_USERNAME: 'nidams_proxy',
+      REDIS_PASSWORD: 'deadbeef01234567',
+      REDIS_TLS: 'true',
+    },
+    FakeRedis
+  )
+  assert.ok(client instanceof FakeRedis)
+  assert.equal(captured.host, 'redis')
+  assert.equal(captured.port, 6379)
+  assert.equal(captured.username, 'nidams_proxy')
+  assert.equal(captured.password, 'deadbeef01234567')
+  assert.deepEqual(captured.tls, {})
+
+  assert.throws(
+    () => createEdgeProxyApp({ s3OutputBaseUrl: 'http://127.0.0.1:9999/__outputs', env: {} }),
+    /Redis telemetry is enabled/
+  )
+})
+
+test('Gate 0 Step B: 200 response for published slug writes one event to security:requests', async () => {
+  const origin = http.createServer((req, res) => {
+    if (req.url === '/__outputs/demo-site/index.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><title>Demo Site</title><body>OK</body></html>')
+      return
+    }
+    res.writeHead(404)
+    res.end('Not found')
+  })
+  await new Promise((resolve) => origin.listen(0, '127.0.0.1', resolve))
+  const originPort = origin.address().port
+
+  const xaddCalls = []
+  const mockRedis = {
+    on() {},
+    async xadd(...args) {
+      xaddCalls.push(args)
+      return `${xaddCalls.length}-0`
+    },
+  }
+
+  const { app } = createEdgeProxyApp({
+    s3OutputBaseUrl: `http://127.0.0.1:${originPort}/__outputs`,
+    appDomainSuffix: '.localhost:8081',
+    redisClient: mockRedis,
+  })
+  const server = http.createServer(app)
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const proxyPort = server.address().port
+
+  try {
+    const status = await new Promise((resolve, reject) => {
+      const req = http.request(
+        { hostname: '127.0.0.1', port: proxyPort, path: '/', method: 'GET', headers: { Host: 'demo-site.localhost:8081' } },
+        (res) => {
+          res.resume()
+          res.on('end', () => resolve(res.statusCode))
+        }
+      )
+      req.on('error', reject)
+      req.end()
+    })
+    assert.equal(status, 200)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(xaddCalls.length, 1)
+    assert.equal(xaddCalls[0][0], 'security:requests')
+    assert.ok(xaddCalls[0].includes('demo-site'))
+    assert.ok(xaddCalls[0].includes('200'))
+  } finally {
+    server.close()
+    origin.close()
+  }
+})

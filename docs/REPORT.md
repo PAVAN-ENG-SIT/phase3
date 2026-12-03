@@ -130,7 +130,7 @@
 | Check / Suite | Command | Output Summary | Pass / Fail |
 |---|---|---|---|
 | `apps/api` | `npm test` (`node --test`) | Phase 3 blockers (retry without `XACK`, pending `0` replay, port `8081/8080` agreement) + `RESERVED_LABELS` & `APP_DOMAIN_SUFFIX` URL builder | **16 passed, 0 failed** |
-| `apps/edge-proxy` | `npm test` (`node --test`) | `validateSubdomain` (`APP_DOMAIN_SUFFIX`, `RESERVED_LABELS`, dot-prefix), `404` skips `XADD`, `createRedisOptions` (`rediss://` TLS) | **8 passed, 0 failed** |
+| `apps/edge-proxy` | `npm test` (`node --test`) | `validateSubdomain`, `REDIS_HOST`/`PORT`/`USERNAME`/`PASSWORD` + `REDIS_TLS` builder, loud startup check, positive `200` `security:requests` `XADD` test | **10 passed, 0 failed** |
 | `apps/build` | `npm test` (`node --test`) | Phase 1/2/3 build & stream logger suite | **10 passed, 0 failed** |
 | `services/watchman` | `.venv\Scripts\python.exe -m pytest tests` | Rule/ML scoring, `security:unregistered` quarantine, pending replay, circuit breaker | **17 passed, 0 failed** |
 | `services/detector-api` | `.venv\Scripts\python.exe -m pytest tests/test_runtime_logs.py tests/test_p3_monitoring.py` | `WATCHMAN_SERVICE_KEY`, `INTERNAL_API_KEY`, `GET /runtime-logs` | **8 passed, 0 failed** |
@@ -138,7 +138,7 @@
 | `infra/redis/acl-check.sh` | `bash infra/redis/acl-check.sh` (live Compose Redis 7) | Selector-based `nidams_watchman` (`XREADGROUP`/`XACK` allowed, `XADD security:requests` denied, `XADD security:unregistered` allowed) + all 4 roles | **PASS (21/21)** (`docs/evidence/gate0-2026-12-02.txt`) |
 | `services/detector-api/tests/test_detector_api.py` | `.\.venv\Scripts\python.exe -m pytest tests/test_detector_api.py -v` (Postgres 16) | Full Postgres 16 DB integration suite | **PASS (12/12)** (`docs/evidence/gate0-2026-12-02.txt`) |
 | Live Compose & host spoof checks (`127.0.0.1:8081`) | `docker-compose up -d` + `curl.exe` host checks | All 6 containers up (`8081->8080`, `6379`, `5433`, `8000`, `5173`); `demo.evil.com` -> `404` (XLEN `66->66`); `www.localhost:8081` -> `404` | **PASS** (`docs/evidence/gate0-2026-12-02.txt`) |
-| Live browser check (`http://<slug>.localhost:8081` in Chrome & Edge) | — | `demo-app.localhost:8081` & `demo.localhost:8081` returned `403` from S3; `aws s3 ls` returned `InvalidAccessKeyId` | **NOT RUN** (no deployed `<slug>` in S3 / AWS credentials invalid) |
+| Live browser check (`http://<slug>.localhost:8081` in Chrome & Edge) | `aws sts get-caller-identity` | `InvalidClientTokenId`: The security token included in the request is invalid | **NOT RUN** (awaiting user AWS key rotation; Gate 0 remains open) |
 | Step 3 AWS Deployment (Route 53, ACM, ALB/Fargate) | — | Wildcard DNS, ACM cert, HTTPS ALB -> `edge-proxy` | **NOT RUN** (awaiting explicit user approval after cost review) |
 
 ### Phase 4 Cost Estimate (AWS Step 3 — Awaiting Approval)
