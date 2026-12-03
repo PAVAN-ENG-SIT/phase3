@@ -1,7 +1,6 @@
-=== Gate 0 Evidence (2026-12-02) ===
+=== Gate 0 Evidence (2026-12-02 / 2026-12-03) ===
 
-=== Step 1: infra/redis/acl.sh --write-aclfile + infra/redis/acl-check.sh (Redis 7) ===
-Wrote Redis aclfile to /out/users.acl
+=== Step 1: infra/redis/acl-check.sh against live Compose Redis 7 (phase_3-redis-1) ===
 PASS [1] proxy XADD security:requests
 PASS [2] proxy INCR security:acl-check:counter
 PASS [3] proxy FLUSHALL denied
@@ -30,30 +29,23 @@ WATCHMAN_SERVICE_KEY: set=True
 INTERNAL_API_KEY: set=True
 
 === Step 3: services/detector-api/tests/test_detector_api.py (Postgres 16) ===
-============================= test session starts =============================
-platform win32 -- Python 3.13.9, pytest-8.3.5, pluggy-1.7.0 -- D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api\.venv\Scripts\python.exe
-cachedir: .pytest_cache
-rootdir: D:\4_JOURNEY_of_Pa1_Das\1.vercel_clone\phase_3\services\detector-api
-plugins: anyio-4.16.0
-collecting ... collected 12 items
+12 passed, 3 warnings in 11.56s
 
-tests/test_detector_api.py::test_post_alerts_401_no_site_key PASSED      [  8%]
-tests/test_detector_api.py::test_post_alerts_401_wrong_site_key PASSED   [ 16%]
-tests/test_detector_api.py::test_post_alerts_401_revoked_site_key PASSED [ 25%]
-tests/test_detector_api.py::test_get_alerts_503_no_dashboard_key PASSED  [ 33%]
-tests/test_detector_api.py::test_get_alerts_401_wrong_dashboard_key PASSED [ 41%]
-tests/test_detector_api.py::test_post_alerts_409_duplicate_alert_id PASSED [ 50%]
-tests/test_detector_api.py::test_post_alerts_422_bad_severity PASSED     [ 58%]
-tests/test_detector_api.py::test_post_alerts_422_unknown_site PASSED     [ 66%]
-tests/test_detector_api.py::test_get_alerts_422_invalid_status_enum PASSED [ 75%]
-tests/test_detector_api.py::test_patch_alert_sets_status_and_timestamps PASSED [ 83%]
-tests/test_detector_api.py::test_watchman_heartbeat_updates_status PASSED [ 91%]
-tests/test_detector_api.py::test_cross_site_alert_isolation PASSED       [100%]
+=== Step 4: Live local Compose + port 8081 host checks ===
+docker-compose ps -a:
+- phase_3-detector-api-1: Up (healthy), 127.0.0.1:8000->8000/tcp
+- phase_3-edge-proxy-1: Up, 127.0.0.1:8081->8080/tcp
+- phase_3-postgres-1: Up (healthy), 127.0.0.1:5433->5432/tcp
+- phase_3-redis-1: Up (healthy), 127.0.0.1:6379->6379/tcp
+- phase_3-security-dashboard-1: Up, 127.0.0.1:5173->5173/tcp
+- phase_3-watchman-1: Up
 
-======================= 12 passed, 3 warnings in 11.56s =======================
+Host checks on http://127.0.0.1:8081/:
+- Host: demo.evil.com -> 404 (XLEN security:requests before=66, after_evil=66 -> NO stream event)
+- Host: www.localhost:8081 -> 404
+- Host: demo-app.localhost:8081 -> 403 (S3_OUTPUT_BASE_URL)
+- Host: demo.localhost:8081 -> 403 (S3_OUTPUT_BASE_URL)
+- aws s3 ls -> InvalidAccessKeyId (AWS credentials invalid/expired; no deployed slug available to open in Chrome/Edge without valid AWS creds/deploy approval)
 
-=== Step 4: Live local Compose + Chrome/Edge check ===
-NOT RUN: edge-proxy failed to bind 127.0.0.1:8080 because host port 8080 is already bound by java (PID 8544).
-netstat -ano | findstr :8080:
-  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       8544
-  TCP    [::]:8080              [::]:0                 LISTENING       8544
+=== Step 4b: apps/api npm test ===
+16 passed, 0 failed (including Step 0.4 & 1.3 port 8081/8080 agreement)

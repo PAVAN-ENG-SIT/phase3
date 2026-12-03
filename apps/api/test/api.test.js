@@ -443,15 +443,15 @@ test('Step 0.2/0.3: Supabase write failure does not XACK; restart replays pendin
   })
 })
 
-test('Step 0.4 & 1.3: port 8080 agreement and reserved labels match between api and edge-proxy', () => {
+test('Step 0.4 & 1.3: port 8081/8080 agreement and reserved labels match between api and edge-proxy', () => {
   const fs = require('node:fs')
   const path = require('node:path')
   const root = path.resolve(__dirname, '..', '..', '..')
   const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8')
   const envEx = fs.readFileSync(path.join(root, '.env.example'), 'utf8')
-  assert.ok(compose.includes('127.0.0.1:8080:8080'))
+  assert.ok(compose.includes('127.0.0.1:8081:8080'))
   assert.ok(envEx.includes('PROXY_PORT=8080'))
-  assert.ok(envEx.includes('PREVIEW_URL_TEMPLATE=http://{slug}.localhost:8080'))
+  assert.ok(envEx.includes('PREVIEW_URL_TEMPLATE=http://{slug}.localhost:8081'))
 
   const { RESERVED_LABELS: apiReserved } = require('../index')
   const { RESERVED_LABELS: proxyReserved } = require('../../edge-proxy/index')

@@ -96,16 +96,15 @@ services:
       context: ./apps/edge-proxy
     environment:
       PROXY_PORT: 8080
-      APP_DOMAIN_SUFFIX: ${APP_DOMAIN_SUFFIX:-.localhost:8080}
+      APP_DOMAIN_SUFFIX: ${APP_DOMAIN_SUFFIX:-.localhost:8081}
       S3_OUTPUT_BASE_URL: ${S3_OUTPUT_BASE_URL:?set in .env}
-      REDIS_URL: redis://nidams_proxy:${REDIS_PROXY_PASSWORD:?set in .env}@redis:6379
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_USERNAME: nidams_proxy
       REDIS_PASSWORD: ${REDIS_PROXY_PASSWORD:?set in .env}
       TRUST_PROXY: ${TRUST_PROXY:-}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8080"
     depends_on:
       redis:
         condition: service_healthy
