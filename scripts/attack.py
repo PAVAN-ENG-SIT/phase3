@@ -16,8 +16,8 @@ INJECTIONS = [
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://127.0.0.1:8080")
-    ap.add_argument("--host", default="demo.localhost:8080")
+    ap.add_argument("--base", default="http://127.0.0.1:8081")
+    ap.add_argument("--host", default="demo.localhost:8081")
     args = ap.parse_args()
 
     s = requests.Session()

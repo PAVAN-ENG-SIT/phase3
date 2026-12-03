@@ -68,7 +68,7 @@ function parseStreamFields(arr) {
 function createApiApp(options = {}) {
   const env = options.env || process.env
   const webOrigin = env.WEB_ORIGIN || 'http://localhost:3000'
-  const appDomainSuffix = env.APP_DOMAIN_SUFFIX || '.localhost:8080'
+  const appDomainSuffix = env.APP_DOMAIN_SUFFIX || '.localhost:8081'
   const appScheme = env.APP_URL_SCHEME || (appDomainSuffix.includes('localhost') ? 'http' : 'https')
   const previewTemplate = env.PREVIEW_URL_TEMPLATE || `${appScheme}://{slug}${appDomainSuffix}`
   const detectorApiUrl = (env.DETECTOR_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')

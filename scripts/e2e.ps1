@@ -24,7 +24,7 @@ Write-Host "XLEN before: $xlenBefore"
 
 Write-Host "=== Sending 200 normal requests ==="
 1..200 | ForEach-Object {
-    Invoke-WebRequest -Uri "http://127.0.0.1:8080/" -Headers @{ Host = "demo.localhost:8080" } -UseBasicParsing | Out-Null
+    Invoke-WebRequest -Uri "http://127.0.0.1:8081/" -Headers @{ Host = "demo.localhost:8081" } -UseBasicParsing | Out-Null
 }
 
 $xlenAfterNormal = docker compose exec -T redis sh -c 'REDISCLI_AUTH="$REDIS_ADMIN_PASSWORD" redis-cli --no-auth-warning XLEN security:requests'

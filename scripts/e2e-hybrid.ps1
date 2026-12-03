@@ -15,7 +15,7 @@ if (-not $Bucket) { throw "S3_BUCKET is required" }
 Write-Host "1. Checking local compose health..."
 $detHealth = Invoke-RestMethod "http://127.0.0.1:8000/health"
 if ($detHealth.status -ne "healthy") { throw "detector-api unhealthy" }
-$proxyHealth = Invoke-RestMethod "http://127.0.0.1:8080/health"
+$proxyHealth = Invoke-RestMethod "http://127.0.0.1:8081/health"
 if ($proxyHealth.status -ne "ok") { throw "edge-proxy unhealthy" }
 
 Write-Host "2. Provisioning site in detector-api for Watchman..."
@@ -58,12 +58,12 @@ Write-Host "Deploy finished in $([math]::Round($sw.Elapsed.TotalSeconds, 1))s"
 Write-Host "5. Verifying S3 object __outputs/$Slug/index.html..."
 aws s3api head-object --bucket $Bucket --key "__outputs/$Slug/index.html" --region $Region | Out-Null
 
-Write-Host "6. Fetching http://$Slug.localhost:8080..."
-$page = Invoke-WebRequest -Uri "http://127.0.0.1:8080/" -Headers @{ Host = "$Slug.localhost:8080" } -UseBasicParsing
+Write-Host "6. Fetching http://$Slug.localhost:8081..."
+$page = Invoke-WebRequest -Uri "http://127.0.0.1:8081/" -Headers @{ Host = "$Slug.localhost:8081" } -UseBasicParsing
 if ($page.StatusCode -ne 200) { throw "Expected 200, got $($page.StatusCode)" }
 Write-Host "Page OK (length=$($page.Content.Length))"
 
 Write-Host "7. Running attack.py and waiting 70s for Watchman..."
-python "$root\scripts\attack.py" --host "$Slug.localhost:8080"
+python "$root\scripts\attack.py" --host "$Slug.localhost:8081"
 Start-Sleep -Seconds 70
 docker compose exec -T postgres psql -U $env:POSTGRES_USER -d $env:POSTGRES_DB -c "SELECT threat_type, COUNT(*) FROM alerts WHERE site_id = '$Slug' GROUP BY threat_type;"

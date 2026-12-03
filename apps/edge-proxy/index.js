@@ -25,7 +25,7 @@ function getClientIp(req, trustedProxies) {
   return String(xff).split(',')[0].trim() || remote
 }
 
-function validateSubdomain(hostname, domainSuffix = process.env.APP_DOMAIN_SUFFIX || '.localhost:8080') {
+function validateSubdomain(hostname, domainSuffix = process.env.APP_DOMAIN_SUFFIX || '.localhost:8081') {
   if (!hostname || !domainSuffix) return null
   const rawLower = String(hostname).trim().toLowerCase()
   const hostNoPort = rawLower.split(':')[0]
@@ -113,7 +113,7 @@ function createEdgeProxyApp(options = {}) {
     console.warn(`[edge-proxy] Warning: S3_OUTPUT_BASE_URL (${s3BaseUrl}) should end with /__outputs`)
   }
 
-  const domainSuffix = options.appDomainSuffix ?? process.env.APP_DOMAIN_SUFFIX ?? '.localhost:8080'
+  const domainSuffix = options.appDomainSuffix ?? process.env.APP_DOMAIN_SUFFIX ?? '.localhost:8081'
   const trustedProxies = parseTrustedProxies(options.trustProxy ?? process.env.TRUST_PROXY)
   const telemetryEnabled = options.telemetryEnabled ?? (process.env.TELEMETRY_ENABLED !== 'false')
   const redisClient = options.redisClient !== undefined

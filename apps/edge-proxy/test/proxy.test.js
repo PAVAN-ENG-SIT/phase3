@@ -11,10 +11,10 @@ const {
 } = require('../index')
 
 test('D-03: validateSubdomain allows valid slugs and rejects localhost/IPs', () => {
-  assert.equal(validateSubdomain('my-site1.localhost:8080'), 'my-site1')
+  assert.equal(validateSubdomain('my-site1.localhost:8081'), 'my-site1')
   assert.equal(validateSubdomain('a.apps.example.com', '.apps.example.com'), 'a')
-  assert.equal(validateSubdomain('localhost:8080'), null)
-  assert.equal(validateSubdomain('127.0.0.1:8080'), null)
+  assert.equal(validateSubdomain('localhost:8081'), null)
+  assert.equal(validateSubdomain('127.0.0.1:8081'), null)
   assert.equal(validateSubdomain('..bad.localhost'), null)
   assert.equal(validateSubdomain('-bad.localhost'), null)
 })
@@ -74,10 +74,10 @@ test('D-03/D-04/D-07: rejects invalid host with 404, handles upstream 502, emits
   const { port } = server.address()
 
   try {
-    const r404 = await sendReq(port, '/', 'localhost:8080')
+    const r404 = await sendReq(port, '/', 'localhost:8081')
     assert.equal(r404, 404)
 
-    const r502 = await sendReq(port, '/test.html?a=1', 'demo.localhost:8080')
+    const r502 = await sendReq(port, '/test.html?a=1', 'demo.localhost:8081')
     assert.equal(r502, 502)
 
     await new Promise((r) => setTimeout(r, 20))
@@ -116,7 +116,7 @@ test('Item 1: proxies GET / on shop1.localhost to <S3_OUTPUT_BASE_URL>/shop1/ind
   try {
     const res = await new Promise((resolve, reject) => {
       const req = http.request(
-        { hostname: '127.0.0.1', port: proxyPort, path: '/', method: 'GET', headers: { Host: 'shop1.localhost:8080' } },
+        { hostname: '127.0.0.1', port: proxyPort, path: '/', method: 'GET', headers: { Host: 'shop1.localhost:8081' } },
         (r) => {
           let body = ''
           r.on('data', (c) => { body += c })
@@ -162,7 +162,7 @@ test('B-2: clean URL /about maps to /about/index.html or /about.html if present,
 
   const get = (p) => new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: proxyPort, path: p, method: 'GET', headers: { Host: 'shop1.localhost:8080' } },
+      { hostname: '127.0.0.1', port: proxyPort, path: p, method: 'GET', headers: { Host: 'shop1.localhost:8081' } },
       (r) => {
         let body = ''
         r.on('data', (c) => { body += c })
@@ -198,7 +198,7 @@ test('Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label 
   }
   const { app } = createEdgeProxyApp({
     s3OutputBaseUrl: 'http://127.0.0.1:9999/__outputs',
-    appDomainSuffix: '.localhost:8080',
+    appDomainSuffix: '.localhost:8081',
     redisClient: mockRedis,
   })
   const server = http.createServer(app)
@@ -216,8 +216,8 @@ test('Step 1.2/1.3/2.2: rejects spoofed host (demo.evil.com) and reserved label 
 
   try {
     assert.equal(await reqHost('demo.evil.com'), 404)
-    assert.equal(await reqHost('www.localhost:8080'), 404)
-    assert.equal(await reqHost('.hidden.localhost:8080'), 404)
+    assert.equal(await reqHost('www.localhost:8081'), 404)
+    assert.equal(await reqHost('.hidden.localhost:8081'), 404)
     await new Promise((r) => setTimeout(r, 20))
     assert.equal(xaddCalls.length, 0)
   } finally {

@@ -18,7 +18,7 @@ function makeEnv() {
     DASHBOARD_API_KEY: 'dash-secret',
     INTERNAL_API_KEY: 'internal-secret',
     WEB_ORIGIN: 'http://localhost:3000',
-    PREVIEW_URL_TEMPLATE: 'http://{slug}.localhost:8080',
+    PREVIEW_URL_TEMPLATE: 'http://{slug}.localhost:8081',
   }
 }
 

@@ -147,3 +147,5 @@
 - **Application Load Balancer (ALB):** ~\$16.20/month base (+ LCU usage)
 - **ECS Fargate (`edge-proxy`, 0.25 vCPU / 0.5 GB, 24/7):** ~\$8.90/month
 - **Estimated Total (excluding optional CloudFront/hosted Redis):** ~\$25–\$30/month
+
+- **2026-12-03:** Local edge proxy host port moved from 8080 to 8081 (Java service holds 8080 on the presenter PC).

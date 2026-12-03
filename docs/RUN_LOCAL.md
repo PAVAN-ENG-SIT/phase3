@@ -15,7 +15,7 @@ docker compose up -d postgres redis detector-api watchman edge-proxy security-da
 Verify health:
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8000/health
-Invoke-RestMethod http://127.0.0.1:8080/health
+Invoke-RestMethod http://127.0.0.1:8081/health
 ```
 
 ## 2. Run Platform API on Host (`apps/api`)
@@ -37,4 +37,4 @@ cd apps/web
 npm run dev
 ```
 
-Open `http://localhost:3000`, enter a GitHub repo URL (e.g. `demo-app`) and `PLATFORM_API_TOKEN`, and click **Deploy**. The web app subscribes to `logs:<slug>` on `:9002` and displays the preview link `http://<slug>.localhost:8080`.
+Open `http://localhost:3000`, enter a GitHub repo URL (e.g. `demo-app`) and `PLATFORM_API_TOKEN`, and click **Deploy**. The web app subscribes to `logs:<slug>` on `:9002` and displays the preview link `http://<slug>.localhost:8081`.
