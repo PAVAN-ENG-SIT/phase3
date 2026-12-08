@@ -30,7 +30,9 @@ import {
 } from "recharts";
 import "./App.css";
 import evaluationData from "./data/eval_results.json";
-const API = "http://127.0.0.1:8000";
+const API =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://127.0.0.1:8000" : "/api");
 
 const severityColors = {
   Critical: "#ef4444",

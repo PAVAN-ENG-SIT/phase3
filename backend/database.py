@@ -12,7 +12,7 @@ DATABASE_URL = os.getenv(
     "postgresql+psycopg://shashanksharma@localhost:5432/nidams",
 )
 
-engine = create_engine(DATABASE_URL)
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
 # Creates database sessions for API requests.
 SessionLocal = sessionmaker(

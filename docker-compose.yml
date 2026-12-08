@@ -1,0 +1,133 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nidams}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nidams_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-nidams}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nidams} -d $${POSTGRES_DB:-nidams}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - nidams_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nidams}:${POSTGRES_PASSWORD:-nidams_dev_pass}@postgres:5432/${POSTGRES_DB:-nidams}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nidams_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nidams_net
+
+  victim:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "victim_app.py"]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "5000"
+      LOG_FILE: "/app/logs/access_log.jsonl"
+    expose:
+      - "5000"
+    volumes:
+      - shared_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nidams_net
+
+  watchman:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      [
+        "python",
+        "watchman_runner.py",
+        "--log", "/app/logs/access_log.jsonl",
+        "--model", "/app/model.joblib",
+        "--api", "http://backend:8000/alerts",
+        "--out", "/app/out/alerts.jsonl",
+        "--site", "${WATCHMAN_SITE:-shop1}",
+        "--owner", "${WATCHMAN_OWNER:-owner1}"
+      ]
+    volumes:
+      - shared_logs:/app/logs
+      - watchman_out:/app/out
+    depends_on:
+      backend:
+        condition: service_healthy
+      victim:
+        condition: service_healthy
+    networks:
+      - nidams_net
+
+  simulator:
+    build:
+      context: ./ml
+      dockerfile: Dockerfile
+    profiles: ["sim"]
+    entrypoint: ["python", "simulate_traffic.py"]
+    command: ["--scale", "0.5", "--duration", "60"]
+    environment:
+      VICTIM_URL: "http://victim:5000"
+    depends_on:
+      victim:
+        condition: service_healthy
+    networks:
+      - nidams_net
+
+volumes:
+  postgres_data:
+  shared_logs:
+  watchman_out:
+
+networks:
+  nidams_net:
+    driver: bridge

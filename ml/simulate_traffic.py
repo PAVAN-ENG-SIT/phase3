@@ -15,13 +15,14 @@ Usage:  python simulate_traffic.py [--scale 1.0] [--duration 600] [--slow-gap 15
 Tip  :  delete access_log.jsonl before a fresh run.
 """
 import argparse
+import os
 import random
 import threading
 import time
 import requests
 from requests.adapters import HTTPAdapter
 
-BASE = "http://127.0.0.1:5000"
+BASE = os.getenv("VICTIM_URL", "http://127.0.0.1:5000")
 BROWSER_UAS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4) Safari/605.1",
